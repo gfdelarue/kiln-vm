@@ -70,6 +70,12 @@ architecture, source, config changes and SHA-256. `kiln-vm doctor` checks the
 kernel at `KILN_VM_KERNEL_PATH` against it, so a stale or wrong-architecture
 kernel shows up before a VM fails to boot.
 
+Each Firecracker VM boots with a balloon device that has free page reporting
+on, so an idle guest hands freed RAM back to the host. That needs Firecracker
+v1.14.0 or later, and a guest kernel with `CONFIG_VIRTIO_BALLOON` and
+`CONFIG_PAGE_REPORTING` built in. The packaged and Nix kernels have both. If
+you set `KILN_VM_KERNEL_PATH` to your own kernel, build both options in.
+
 ## Release artifacts
 
 Each release builds the catalog's profile images, writes a catalog that points

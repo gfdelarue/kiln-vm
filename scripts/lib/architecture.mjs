@@ -4,6 +4,17 @@ export const guestKernelConfigDeltas = [
   "CONFIG_IP_NF_RAW=y",
   "CONFIG_IP6_NF_RAW=y",
 ];
+export const guestKernelRequiredOptions = [
+  "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y",
+  "CONFIG_IP_NF_NAT=y",
+  "CONFIG_IP_NF_RAW=y",
+  "CONFIG_IP6_NF_RAW=y",
+  "CONFIG_BRIDGE=y",
+  "CONFIG_VETH=y",
+  "CONFIG_OVERLAY_FS=y",
+  "CONFIG_VIRTIO_BALLOON=y",
+  "CONFIG_PAGE_REPORTING=y",
+];
 
 export const standardProfileImages = [
   { profile: "alpine", rootfsSizeMB: 128 },
@@ -60,6 +71,11 @@ export function firecrackerReleaseBinaryPath(version, debArch) {
 
 export function guestKernelSourceURL() {
   return `https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${guestKernelVersion}.tar.xz`;
+}
+
+export function missingGuestKernelOptions(config) {
+  const lines = new Set(String(config).split("\n"));
+  return guestKernelRequiredOptions.filter((option) => !lines.has(option));
 }
 
 export function guestKernelConfigURL(debArch) {

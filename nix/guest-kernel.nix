@@ -8,6 +8,11 @@ let
     sha256 = "1hzpprkjh7g0v9d11pb5faiw10n835vg505bm7wk2wgycap2ljq2";
   };
 
+  requiredOptions = [
+    "CONFIG_VIRTIO_BALLOON=y"
+    "CONFIG_PAGE_REPORTING=y"
+  ];
+
   configFile = runCommand "kiln-vm-guest-kernel.config" { } ''
     cp ${baseConfig} "$out"
     substituteInPlace "$out" \
@@ -32,5 +37,8 @@ runCommand "kiln-vm-guest-vmlinux-${kernel.version}" {
     inherit configFile kernel;
   };
 } ''
+  for option in ${lib.escapeShellArgs requiredOptions}; do
+    grep -qxF "$option" ${configFile} || { echo "guest kernel config is missing $option" >&2; exit 1; }
+  done
   cp ${kernel}/vmlinux $out
 ''

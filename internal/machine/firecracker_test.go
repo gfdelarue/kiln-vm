@@ -2,9 +2,11 @@ package machine
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
+	"reflect"
 	"sync/atomic"
 	"testing"
 
@@ -101,6 +103,41 @@ func TestFirecrackerConfigEnablesEntropyDevice(t *testing.T) {
 
 	if !bytes.Contains([]byte(config), []byte(`"entropy": {}`)) {
 		t.Fatalf("config missing entropy device: %s", config)
+	}
+}
+
+func TestFirecrackerConfigAddsFreePageReportingBalloon(t *testing.T) {
+	config := buildFirecrackerConfigContent(firecrackerConfigInput{
+		kernelPath: "/kernel",
+		bootArgs:   "console=ttyS0",
+		rootfsPath: "/rootfs",
+		networkInterfaces: `"network-interfaces": [{
+    "iface_id": "eth0",
+    "guest_mac": "02:fc:00:00:00:01",
+    "host_dev_name": "kiln0"
+  }]`,
+		vcpuCount: 2,
+		memoryMB:  4096,
+		vsockConfig: `,
+  "vsock": {
+    "guest_cid": 3,
+    "uds_path": "/run/kiln/vsock"
+  }`,
+	})
+
+	var parsed struct {
+		Balloon map[string]any `json:"balloon"`
+	}
+	if err := json.Unmarshal([]byte(config), &parsed); err != nil {
+		t.Fatalf("config is not valid JSON: %v\n%s", err, config)
+	}
+	want := map[string]any{
+		"amount_mib":          float64(0),
+		"deflate_on_oom":      true,
+		"free_page_reporting": true,
+	}
+	if !reflect.DeepEqual(parsed.Balloon, want) {
+		t.Fatalf("balloon = %#v, want %#v", parsed.Balloon, want)
 	}
 }
 

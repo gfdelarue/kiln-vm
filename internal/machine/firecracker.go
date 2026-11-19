@@ -173,6 +173,11 @@ func buildFirecrackerConfigContent(input firecrackerConfigInput) string {
     "vcpu_count": %d,
     "mem_size_mib": %d
   },
+  "balloon": {
+    "amount_mib": 0,
+    "deflate_on_oom": true,
+    "free_page_reporting": true
+  },
   "entropy": {}
 %s}`, input.kernelPath, input.bootArgs, input.rootfsPath, input.networkInterfaces,
 		input.vcpuCount, input.memoryMB, input.vsockConfig)

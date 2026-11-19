@@ -9,6 +9,7 @@ import {
   guestKernelConfigURL,
   guestKernelSourceURL,
   guestKernelVersion,
+  missingGuestKernelOptions,
   resolveDebArchitecture,
 } from "./lib/architecture.mjs";
 import {
@@ -103,19 +104,9 @@ function setKernelOption(config, option, value) {
 }
 
 function verifyKernelConfig(configPath) {
-  const config = fs.readFileSync(configPath, "utf8");
-  for (const option of [
-    "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y",
-    "CONFIG_IP_NF_NAT=y",
-    "CONFIG_IP_NF_RAW=y",
-    "CONFIG_IP6_NF_RAW=y",
-    "CONFIG_BRIDGE=y",
-    "CONFIG_VETH=y",
-    "CONFIG_OVERLAY_FS=y",
-  ]) {
-    if (!config.includes(`${option}\n`)) {
-      throw new Error(`guest kernel config is missing ${option}`);
-    }
+  const missing = missingGuestKernelOptions(fs.readFileSync(configPath, "utf8"));
+  if (missing.length > 0) {
+    throw new Error(`guest kernel config is missing ${missing.join(", ")}`);
   }
 }
 

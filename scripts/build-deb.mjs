@@ -24,7 +24,7 @@ const pkg = {
   arch: process.env.DEB_ARCH || "amd64",
 };
 const targetArch = resolveDebArchitecture(pkg.arch);
-const firecrackerVersion = process.env.FIRECRACKER_VERSION || "v1.12.0";
+const firecrackerVersion = process.env.FIRECRACKER_VERSION || "v1.15.1";
 const debDataPaths = {
   daemonEnvDefaults: "/usr/share/kiln-vm/kiln-vmd.env.defaults",
   copyright: "/usr/share/doc/kiln-vm/copyright",
