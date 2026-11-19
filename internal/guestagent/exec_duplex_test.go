@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gfdelarue/kiln-vm/internal/execution"
 )
@@ -188,5 +189,40 @@ func TestExecuteRequiresApplicationReadyAfterVsockAck(t *testing.T) {
 	outcome := Execute(context.Background(), socketPath, execution.Request{Command: "true"})
 	if outcome.Category != execution.CategoryRuntimeIncompatible {
 		t.Fatalf("outcome = %#v", outcome)
+	}
+}
+
+func TestExecuteStopsWaitingForVsockAckWhenContextEnds(t *testing.T) {
+	socketPath := filepath.Join(t.TempDir(), "vsock.sock")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	release := make(chan struct{})
+	defer close(release)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		<-release
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan execution.Outcome, 1)
+	go func() {
+		done <- Execute(ctx, socketPath, execution.Request{Command: "true"})
+	}()
+
+	select {
+	case outcome := <-done:
+		if outcome.Succeeded() {
+			t.Fatalf("outcome = %#v, want failure", outcome)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Execute kept waiting for the vsock ack after its context ended")
 	}
 }
