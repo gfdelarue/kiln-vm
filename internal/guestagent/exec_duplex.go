@@ -221,6 +221,9 @@ func Execute(ctx context.Context, udsPath string, request execution.Request) exe
 	}
 	conn, err := dialGuest(ctx, udsPath, ExecDuplexPort)
 	if err != nil {
+		if ctx.Err() != nil {
+			return execution.OutcomeFromError(context.Cause(ctx))
+		}
 		if !strings.Contains(err.Error(), "unexpected guest vsock ack") {
 			return execution.OutcomeFromError(&execution.Error{
 				Category:  execution.CategoryTransportUnavailable,

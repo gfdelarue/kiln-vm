@@ -219,8 +219,8 @@ func TestExecuteStopsWaitingForVsockAckWhenContextEnds(t *testing.T) {
 
 	select {
 	case outcome := <-done:
-		if outcome.Succeeded() {
-			t.Fatalf("outcome = %#v, want failure", outcome)
+		if outcome.Category != execution.CategoryDeadlineExceeded {
+			t.Fatalf("outcome = %#v, want deadline exceeded", outcome)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Execute kept waiting for the vsock ack after its context ended")
