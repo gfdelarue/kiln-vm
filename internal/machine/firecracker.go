@@ -175,6 +175,7 @@ func buildFirecrackerConfigContent(input firecrackerConfigInput) string {
   },
   "balloon": {
     "amount_mib": 0,
+    "stats_polling_interval_s": 5,
     "deflate_on_oom": true,
     "free_page_reporting": true
   },

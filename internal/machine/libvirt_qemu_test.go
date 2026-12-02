@@ -321,3 +321,7 @@ func (s *libvirtDispatchStore) ListImages() ([]models.Image, error) {
 	}
 	return []models.Image{*s.image}, nil
 }
+
+func (s *libvirtDispatchStore) UpdateMachineMemory(id string, memoryMB int) error {
+	return nil
+}

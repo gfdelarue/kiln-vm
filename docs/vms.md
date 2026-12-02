@@ -245,6 +245,34 @@ pool counts against `KILN_VM_MAX_TOTAL_VCPUS` once, whatever the number of VMs
 in it. `KILN_VM_POOLED_CPU_LIMIT` defaults to 0, which turns pooling off, and
 cannot exceed `KILN_VM_MAX_TOTAL_VCPUS`.
 
+## Adjust Firecracker memory
+
+`kiln-vm memory <name-or-id> --json` reads a running VM's balloon without
+waking it. `--target-mb 8192` requests 8192 MiB of usable guest RAM and leaves
+the boot ceiling unchanged. The target is asynchronous: `target_mb` reports the
+request and `actual_mb` the amount the guest has acknowledged. `available_mb`
+appears when the guest reports it. All values are MiB, and reclaiming memory
+needs a working balloon driver in the guest.
+
+`--maximum-mb 32768` changes the boot ceiling of a stopped VM in place. The VM
+keeps its disk and identity. The maximum must be between 128 and 32768 MiB and
+within `KILN_VM_MAX_TOTAL_MEMORY_MB`, and the usual admission checks apply at
+the next start. A live target must be between 128 MiB and the boot ceiling.
+Change the maximum and the target in separate requests.
+
+The API exposes `GET /vms/{ref}/memory` and `PATCH /vms/{ref}/memory`. A PATCH
+takes either `target_mb` or `maximum_mb`. A live response looks like this:
+
+```json
+{"maximum_mb":32768,"target_mb":16384,"actual_mb":24576,"available_mb":1024}
+```
+
+Firecracker VMs poll balloon statistics every five seconds from their next
+boot, so a VM that was running before the upgrade needs a stop and start.
+Memory calls don't wake a stopped VM or count as activity. Other backends
+reject them. kiln-vm supplies the mechanism; deciding how much memory each VM
+gets is up to you.
+
 ## Limits
 
 kiln-vm VMs are headless. GUI desktops, USB passthrough and host Wi-Fi adapters
