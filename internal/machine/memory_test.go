@@ -16,6 +16,12 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 	machine := canonicalLifecycleMachine(t, "memory-machine", models.MachineStateRunning)
 	machine.MemoryMB = 32768
 	manager := newLifecycleContractManager(t, newLifecycleContractStore(machine), nil)
+	shortDir, err := os.MkdirTemp("", "km-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+	manager.cfg.DataDir = shortDir
 	dir := filepath.Join(manager.cfg.DataDir, "machines", machine.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -45,12 +51,12 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 	})}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
-	usable := 16384
+	usable := 8192
 	got, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{TargetMB: &usable})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MaximumMB != 32768 || got.TargetMB != 16384 || got.ActualMB != 24576 || got.AvailableMB == nil || *got.AvailableMB != 1024 {
+	if got.MaximumMB != 32768 || got.TargetMB != 8192 || got.ActualMB != 24576 || got.AvailableMB == nil || *got.AvailableMB != 1024 {
 		t.Fatalf("memory = %+v", got)
 	}
 	for _, value := range []int{0, 127, 32769} {
