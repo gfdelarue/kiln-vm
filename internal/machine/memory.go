@@ -66,7 +66,7 @@ func (m *Manager) Memory(ctx context.Context, id string, update *models.UpdateVM
 			return nil, fmt.Errorf("encode balloon target: %w", err)
 		}
 		if err := balloonRequest(ctx, client, http.MethodPatch, "/balloon", payload, nil); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("set balloon target: %w", err)
 		}
 	}
 	var stats struct {
@@ -75,7 +75,7 @@ func (m *Manager) Memory(ctx context.Context, id string, update *models.UpdateVM
 		Available *uint64 `json:"available_memory"`
 	}
 	if err := balloonRequest(ctx, client, http.MethodGet, "/balloon/statistics", nil, &stats); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read balloon statistics: %w", err)
 	}
 	if stats.Target == nil || stats.Actual == nil || *stats.Target < 0 || *stats.Target > machine.MemoryMB || *stats.Actual < 0 || *stats.Actual > machine.MemoryMB {
 		return nil, fmt.Errorf("invalid balloon statistics")
@@ -100,7 +100,13 @@ func balloonRequest(ctx context.Context, client *http.Client, method, path strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("balloon request returned HTTP %d", resp.StatusCode)
+		var fault struct {
+			Message string `json:"fault_message"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&fault) == nil && fault.Message != "" {
+			return fmt.Errorf("firecracker returned HTTP %d: %s", resp.StatusCode, fault.Message)
+		}
+		return fmt.Errorf("firecracker returned HTTP %d", resp.StatusCode)
 	}
 	if result != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(result); err != nil {

@@ -12,9 +12,8 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
-func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
-	machine := canonicalLifecycleMachine(t, "memory-machine", models.MachineStateRunning)
-	machine.MemoryMB = 32768
+func serveFirecrackerAPI(t *testing.T, machine *models.Machine, handler http.HandlerFunc) *Manager {
+	t.Helper()
 	manager := newLifecycleContractManager(t, newLifecycleContractStore(machine), nil)
 	shortDir, err := os.MkdirTemp("", "km-")
 	if err != nil {
@@ -30,8 +29,17 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	server := &http.Server{Handler: handler}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return manager
+}
+
+func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
+	machine := canonicalLifecycleMachine(t, "memory-machine", models.MachineStateRunning)
+	machine.MemoryMB = 32768
 	target := 0
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	manager := serveFirecrackerAPI(t, machine, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "PATCH /balloon":
 			var body struct {
@@ -48,9 +56,7 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(404)
 		}
-	})}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
+	})
 	usable := 8192
 	got, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{TargetMB: &usable})
 	if err != nil {
@@ -63,6 +69,20 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 		if _, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{TargetMB: &value}); err == nil {
 			t.Fatalf("accepted target %d", value)
 		}
+	}
+}
+
+func TestMemoryReportsFirecrackerFault(t *testing.T) {
+	machine := canonicalLifecycleMachine(t, "fault-machine", models.MachineStateRunning)
+	manager := serveFirecrackerAPI(t, machine, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"fault_message": "Statistics are not enabled."})
+	})
+	_, err := manager.Memory(context.Background(), machine.ID, nil)
+	want := "read balloon statistics: firecracker returned HTTP 400: Statistics are not enabled."
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
 	}
 }
 
