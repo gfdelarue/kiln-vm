@@ -155,7 +155,12 @@ func dialGuest(ctx context.Context, udsPath string, port int) (net.Conn, error) 
 		return nil, fmt.Errorf("dial firecracker vsock bridge: %w", err)
 	}
 
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	br, err := connectGuestPort(conn, port)
+	if !stop() {
+		conn.Close()
+		return nil, fmt.Errorf("connect guest vsock port: %w", context.Cause(ctx))
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
