@@ -1383,6 +1383,42 @@ func (s *Service) ReconcilePowerOnDaemonStart(ctx context.Context) {
 func (s *Service) StartPowerManager(ctx context.Context) {
 	s.ReconcilePowerOnDaemonStart(ctx)
 	go s.runIdleStopLoop(ctx, 30*time.Second)
+	go s.runGuestCacheReclaimLoop(ctx, 5*time.Minute)
+}
+
+const guestCacheReclaimCommand = `echo 5 > /sys/module/page_reporting/parameters/page_reporting_order; read -r load _ < /proc/loadavg; [ "${load%%.*}" -lt 1 ] || exit 0; sync; echo 1 > /proc/sys/vm/drop_caches`
+
+func (s *Service) runGuestCacheReclaimLoop(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.ReclaimIdleGuestCaches(ctx)
+		}
+	}
+}
+
+func (s *Service) ReclaimIdleGuestCaches(ctx context.Context) {
+	records, err := s.db.ListVMs()
+	if err != nil {
+		slog.Error("list VMs for guest cache reclaim", "error", err)
+		return
+	}
+	for _, record := range records {
+		m, err := s.machines.Get(record.MachineID)
+		if err != nil || m.State != models.MachineStateRunning || m.Backend != "firecracker" {
+			continue
+		}
+		execCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		outcome := s.machines.Execute(execCtx, record.MachineID, execution.Request{Command: guestCacheReclaimCommand})
+		cancel()
+		if !outcome.Succeeded() {
+			slog.Warn("guest cache reclaim failed", "vm", record.Name, "exit_code", outcome.ExitCode, "error", outcome.Message)
+		}
+	}
 }
 
 func (s *Service) runIdleStopLoop(ctx context.Context, interval time.Duration) {

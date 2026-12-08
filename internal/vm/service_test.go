@@ -1731,6 +1731,57 @@ func TestStopIdleVMsStopsOnlyIdleUnleasedVMs(t *testing.T) {
 	}
 }
 
+func TestReclaimIdleGuestCachesDropsCachesOnRunningFirecrackerVMs(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		backend   string
+		state     models.MachineState
+		wantExecs int
+	}{
+		{name: "running firecracker", backend: "firecracker", state: models.MachineStateRunning, wantExecs: 1},
+		{name: "stopped firecracker", backend: "firecracker", state: models.MachineStateStopped, wantExecs: 0},
+		{name: "running libvirt", backend: "libvirt-qemu", state: models.MachineStateRunning, wantExecs: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openVMServiceTestDB(t)
+			activity := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+			if err := db.RecordVMPowerActivity("vm-ready", activity); err != nil {
+				t.Fatalf("RecordVMPowerActivity: %v", err)
+			}
+			machineService := &powerMachineService{
+				machine: &models.Machine{
+					ID:       "machine-vm-ready",
+					Name:     "vm-ready-machine",
+					Backend:  tc.backend,
+					State:    tc.state,
+					VCPUs:    1,
+					CPU:      models.CPUConfig{Kind: "shared", VCPUs: 1},
+					MemoryMB: 256,
+				},
+			}
+			svc := NewService(db, nil, machineService)
+
+			svc.ReclaimIdleGuestCaches(context.Background())
+
+			if len(machineService.execCommands) != tc.wantExecs {
+				t.Fatalf("exec commands = %q, want %d", machineService.execCommands, tc.wantExecs)
+			}
+			for _, command := range machineService.execCommands {
+				if command != guestCacheReclaimCommand {
+					t.Fatalf("exec command = %q, want %q", command, guestCacheReclaimCommand)
+				}
+			}
+			refreshed, err := db.GetVM("ready")
+			if err != nil {
+				t.Fatalf("GetVM: %v", err)
+			}
+			if refreshed.Power.LastActivityAt == nil || !refreshed.Power.LastActivityAt.Equal(activity) {
+				t.Fatalf("last activity = %v, want %v", refreshed.Power.LastActivityAt, activity)
+			}
+		})
+	}
+}
+
 func TestStopIdleVMsSkipsActiveLease(t *testing.T) {
 	db := openVMServiceTestDB(t)
 	now := time.Now().UTC()
@@ -2065,9 +2116,10 @@ func (s *roleCreateMachineService) SSHKey(string) ([]byte, error) {
 }
 
 type powerMachineService struct {
-	machine    *models.Machine
-	stopCalls  int
-	startCalls int
+	machine      *models.Machine
+	stopCalls    int
+	startCalls   int
+	execCommands []string
 }
 
 func (s *powerMachineService) Create(context.Context, *models.CreateMachineRequest) (*models.Machine, error) {
@@ -2106,7 +2158,8 @@ func (s *powerMachineService) Delete(string) error {
 	panic("not used")
 }
 
-func (s *powerMachineService) Exec(context.Context, string, string, io.Reader) (*execution.BufferedResult, error) {
+func (s *powerMachineService) Exec(_ context.Context, _ string, command string, _ io.Reader) (*execution.BufferedResult, error) {
+	s.execCommands = append(s.execCommands, command)
 	return &execution.BufferedResult{ExitCode: 0, Stdout: "kiln-vm-ready\n"}, nil
 }
 

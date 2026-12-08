@@ -76,6 +76,11 @@ v1.14.0 or later, and a guest kernel with `CONFIG_VIRTIO_BALLOON` and
 `CONFIG_PAGE_REPORTING` built in. The packaged and Nix kernels have both. If
 you set `KILN_VM_KERNEL_PATH` to your own kernel, build both options in.
 
+Every five minutes `kiln-vmd` sets each running Firecracker VM to report free
+blocks from 128 KiB and, when the guest's load average is below 1, drops its
+page cache, so the guest also returns the RAM its file cache held. The sweep
+does not count as VM activity, so it never keeps an `on_demand` VM awake.
+
 ## Release artifacts
 
 Each release builds the catalog's profile images, writes a catalog that points
