@@ -8,8 +8,10 @@ import {
   firecrackerReleaseURL,
   guestKernelConfigDeltas,
   guestKernelConfigURL,
+  guestKernelRequiredOptions,
   guestKernelSourceURL,
   guestKernelVersion,
+  missingGuestKernelOptions,
   resolveDebArchitecture,
   standardProfileImages,
   supportedDebArchitectures,
@@ -102,6 +104,22 @@ test("guest kernel version, config deltas, source and config URLs are pinned", (
   assert.equal(
     guestKernelConfigURL("arm64"),
     "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.15/aarch64/vmlinux-6.1.155.config"
+  );
+});
+
+test("guest kernel contract requires virtio-balloon and free page reporting built in", () => {
+  assert.ok(guestKernelRequiredOptions.includes("CONFIG_VIRTIO_BALLOON=y"));
+  assert.ok(guestKernelRequiredOptions.includes("CONFIG_PAGE_REPORTING=y"));
+
+  const complete = `${guestKernelRequiredOptions.join("\n")}\n`;
+  assert.deepEqual(missingGuestKernelOptions(complete), []);
+
+  const withoutBalloon = complete
+    .replace("CONFIG_VIRTIO_BALLOON=y", "CONFIG_VIRTIO_BALLOON=m")
+    .replace("CONFIG_PAGE_REPORTING=y\n", "# CONFIG_PAGE_REPORTING is not set\n");
+  assert.deepEqual(
+    missingGuestKernelOptions(withoutBalloon),
+    ["CONFIG_VIRTIO_BALLOON=y", "CONFIG_PAGE_REPORTING=y"]
   );
 });
 
