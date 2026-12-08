@@ -3,8 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/spf13/cobra"
 	"github.com/gfdelarue/kiln-vm/internal/models"
+	"github.com/spf13/cobra"
 	"os"
 )
 

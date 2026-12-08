@@ -1,8 +1,8 @@
 package api
 
 import (
-	"github.com/go-chi/chi/v5"
 	"github.com/gfdelarue/kiln-vm/internal/models"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 )
 
