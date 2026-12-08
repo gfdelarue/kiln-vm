@@ -60,15 +60,6 @@ func (m *Manager) Memory(ctx context.Context, id string, update *models.UpdateVM
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
-	if update != nil {
-		payload, err := json.Marshal(map[string]int{"amount_mib": machine.MemoryMB - *update.TargetMB})
-		if err != nil {
-			return nil, fmt.Errorf("encode balloon target: %w", err)
-		}
-		if err := balloonRequest(ctx, client, http.MethodPatch, "/balloon", payload, nil); err != nil {
-			return nil, fmt.Errorf("set balloon target: %w", err)
-		}
-	}
 	var stats struct {
 		Target    *int    `json:"target_mib"`
 		Actual    *int    `json:"actual_mib"`
@@ -80,7 +71,18 @@ func (m *Manager) Memory(ctx context.Context, id string, update *models.UpdateVM
 	if stats.Target == nil || stats.Actual == nil || *stats.Target < 0 || *stats.Target > machine.MemoryMB || *stats.Actual < 0 || *stats.Actual > machine.MemoryMB {
 		return nil, fmt.Errorf("invalid balloon statistics")
 	}
-	result := &models.VMMemory{MaximumMB: machine.MemoryMB, TargetMB: machine.MemoryMB - *stats.Target, ActualMB: machine.MemoryMB - *stats.Actual}
+	target := machine.MemoryMB - *stats.Target
+	if update != nil {
+		payload, err := json.Marshal(map[string]int{"amount_mib": machine.MemoryMB - *update.TargetMB})
+		if err != nil {
+			return nil, fmt.Errorf("encode balloon target: %w", err)
+		}
+		if err := balloonRequest(ctx, client, http.MethodPatch, "/balloon", payload, nil); err != nil {
+			return nil, fmt.Errorf("set balloon target: %w", err)
+		}
+		target = *update.TargetMB
+	}
+	result := &models.VMMemory{MaximumMB: machine.MemoryMB, TargetMB: target, ActualMB: machine.MemoryMB - *stats.Actual}
 	if stats.Available != nil {
 		available := int(*stats.Available / (1024 * 1024))
 		result.AvailableMB = &available

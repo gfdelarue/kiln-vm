@@ -3,12 +3,14 @@ package machine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/gfdelarue/kiln-vm/internal/apierr"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
@@ -86,6 +88,31 @@ func TestMemoryReportsFirecrackerFault(t *testing.T) {
 	}
 }
 
+func TestMemoryLeavesBalloonUnchangedWhenStatisticsAreDisabled(t *testing.T) {
+	machine := canonicalLifecycleMachine(t, "nostats-machine", models.MachineStateRunning)
+	machine.MemoryMB = 1024
+	patched := false
+	manager := serveFirecrackerAPI(t, machine, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			patched = true
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"fault_message": "Statistics are not enabled."})
+	})
+	usable := 256
+	_, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{TargetMB: &usable})
+	want := "read balloon statistics: firecracker returned HTTP 400: Statistics are not enabled."
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+	if patched {
+		t.Fatal("changed the balloon target before reading statistics")
+	}
+}
+
 func TestMemoryResizePreservesStoppedMachine(t *testing.T) {
 	machine := canonicalLifecycleMachine(t, "resize-machine", models.MachineStateStopped)
 	manager := newLifecycleContractManager(t, newLifecycleContractStore(machine), nil)
@@ -112,13 +139,17 @@ func TestMemoryResizePreservesStoppedMachine(t *testing.T) {
 }
 
 func TestMemoryRejectsRunningResizeAndOtherBackends(t *testing.T) {
-	for _, backend := range []string{"firecracker", "libvirt"} {
-		machine := canonicalLifecycleMachine(t, "reject-machine", models.MachineStateRunning)
-		machine.Backend = backend
-		manager := newLifecycleContractManager(t, newLifecycleContractStore(machine), nil)
-		value := 32768
-		if _, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{MaximumMB: &value}); err == nil {
-			t.Fatalf("accepted running resize for %s", backend)
-		}
+	value := 2048
+	running := canonicalLifecycleMachine(t, "reject-machine", models.MachineStateRunning)
+	manager := newLifecycleContractManager(t, newLifecycleContractStore(running), nil)
+	if _, err := manager.Memory(context.Background(), running.ID, &models.UpdateVMMemoryRequest{MaximumMB: &value}); !errors.Is(err, apierr.ErrConflict) {
+		t.Fatalf("running resize error = %v, want conflict", err)
+	}
+	libvirt := canonicalLifecycleMachine(t, "libvirt-machine", models.MachineStateStopped)
+	libvirt.Backend = libvirtBackend
+	manager = newLifecycleContractManager(t, newLifecycleContractStore(libvirt), nil)
+	var validation *apierr.ValidationError
+	if _, err := manager.Memory(context.Background(), libvirt.ID, &models.UpdateVMMemoryRequest{MaximumMB: &value}); !errors.As(err, &validation) {
+		t.Fatalf("libvirt resize error = %v, want validation error", err)
 	}
 }

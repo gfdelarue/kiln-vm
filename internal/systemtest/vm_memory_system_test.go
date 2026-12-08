@@ -5,6 +5,8 @@ package systemtest
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,6 +104,14 @@ func TestVMMemoryBalloonAndStoppedResize(t *testing.T) {
 	result, err = client.execVM(ctx, name, "cat /root/memory-marker")
 	if err != nil || result.ExitCode != 0 || result.Stdout != "memory-preserved" {
 		t.Fatalf("resize lost persistent disk: %v %+v", err, result)
+	}
+	result, err = client.execVM(ctx, name, "awk '/^MemTotal:/ {print $2}' /proc/meminfo")
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("read guest MemTotal: %v %+v", err, result)
+	}
+	memTotalKB, err := strconv.Atoi(strings.TrimSpace(result.Stdout))
+	if err != nil || memTotalKB < 30*1024*1024 {
+		t.Fatalf("guest MemTotal after resize = %q kB, want the 32768 MiB ceiling less kernel overhead", result.Stdout)
 	}
 	t.Logf("live shrink/grow, 32 GiB ceiling, stopped resize and persistent disk verified for %s", name)
 }
