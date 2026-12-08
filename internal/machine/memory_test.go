@@ -67,6 +67,9 @@ func TestMemoryControlsBalloonThroughCanonicalSocket(t *testing.T) {
 	if got.MaximumMB != 32768 || got.TargetMB != 8192 || got.ActualMB != 24576 || got.AvailableMB == nil || *got.AvailableMB != 1024 {
 		t.Fatalf("memory = %+v", got)
 	}
+	if target != 24576 {
+		t.Fatalf("balloon amount_mib = %d, want 24576", target)
+	}
 	for _, value := range []int{0, 127, 32769} {
 		if _, err := manager.Memory(context.Background(), machine.ID, &models.UpdateVMMemoryRequest{TargetMB: &value}); err == nil {
 			t.Fatalf("accepted target %d", value)
