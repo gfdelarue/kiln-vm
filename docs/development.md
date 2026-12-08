@@ -36,7 +36,7 @@ sudo KILN_VM_DATA_DIR=/tmp/kiln-vm-dev \
 ```
 
 The daemon needs root for TAP devices, iptables and loop mounts. It runs
-Firecracker from `/usr/bin/firecracker`; set `KILN_VM_FIRECRACKER_BIN` for
+Firecracker v1.14.0 or later from `/usr/bin/firecracker`; set `KILN_VM_FIRECRACKER_BIN` for
 another path, such as `$(command -v firecracker)` in the dev shell. It writes its
 bootstrap token to `/tmp/kiln-vm-dev/bootstrap-token`.
 
