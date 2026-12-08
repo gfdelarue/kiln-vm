@@ -88,11 +88,13 @@ task test:system PROJECT=system
 `TestVMMemoryBalloonAndStoppedResize` in the `system` project creates an Alpine
 VM, shrinks and grows its usable memory, then stops it and raises its ceiling
 to 32768 MiB. It checks that the VM stays stopped during the resize and keeps
-its identity and disk contents after boot. Start `kiln-vmd` with
-`KILN_VM_MAX_TOTAL_MEMORY_MB=32768` or more for it. The ceiling is a sparse
-mapping, so the host doesn't need 32 GiB of RAM. Run it alone with:
+its identity and disk contents after boot. Start `kiln-vmd` with a
+`KILN_VM_MAX_TOTAL_MEMORY_MB` that fits 32768 MiB plus any other running VMs.
+The ceiling is a sparse mapping, so the host doesn't need 32 GiB of RAM. Run
+it alone with:
 
 ```bash
+set -a; . ./.env.systemtest; set +a
 npx testkit run --go-project system --file internal/systemtest/vm_memory_system_test.go
 ```
 
