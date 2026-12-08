@@ -132,9 +132,10 @@ func TestFirecrackerConfigAddsFreePageReportingBalloon(t *testing.T) {
 		t.Fatalf("config is not valid JSON: %v\n%s", err, config)
 	}
 	want := map[string]any{
-		"amount_mib":          float64(0),
-		"deflate_on_oom":      true,
-		"free_page_reporting": true,
+		"amount_mib":               float64(0),
+		"stats_polling_interval_s": float64(5),
+		"deflate_on_oom":           true,
+		"free_page_reporting":      true,
 	}
 	if !reflect.DeepEqual(parsed.Balloon, want) {
 		t.Fatalf("balloon = %#v, want %#v", parsed.Balloon, want)

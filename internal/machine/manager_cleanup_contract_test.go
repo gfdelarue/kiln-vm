@@ -1210,3 +1210,14 @@ func buildProviderNetworkCleanupDiagnostic(machine *models.Machine, action strin
 	}
 	return buildProviderNetworkCleanupDiagnosticForAllocation(machine, alloc, action, err)
 }
+
+func (s *lifecycleContractStore) UpdateMachineMemory(id string, memoryMB int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	machine, ok := s.machines[id]
+	if !ok {
+		return sql.ErrNoRows
+	}
+	machine.MemoryMB = memoryMB
+	return nil
+}

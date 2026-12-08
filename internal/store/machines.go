@@ -172,3 +172,11 @@ func (db *DB) MaxAllocatedVSockCID() (uint32, error) {
 	}
 	return cid, nil
 }
+
+func (db *DB) UpdateMachineMemory(id string, memoryMB int) error {
+	_, err := db.Exec(`UPDATE machines SET memory_mb = ?, updated_at = ? WHERE id = ?`, memoryMB, time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("update machine memory: %w", err)
+	}
+	return nil
+}
