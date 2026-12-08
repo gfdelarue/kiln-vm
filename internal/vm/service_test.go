@@ -1740,7 +1740,7 @@ func TestReclaimIdleGuestCachesDropsCachesOnRunningFirecrackerVMs(t *testing.T) 
 	}{
 		{name: "running firecracker", backend: "firecracker", state: models.MachineStateRunning, wantExecs: 1},
 		{name: "stopped firecracker", backend: "firecracker", state: models.MachineStateStopped, wantExecs: 0},
-		{name: "running libvirt", backend: "libvirt", state: models.MachineStateRunning, wantExecs: 0},
+		{name: "running libvirt", backend: "libvirt-qemu", state: models.MachineStateRunning, wantExecs: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := openVMServiceTestDB(t)
