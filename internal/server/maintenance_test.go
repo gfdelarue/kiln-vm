@@ -27,7 +27,8 @@ func TestMaintenanceSurvivesRestartAndGuardsEveryMutation(t *testing.T) {
 		return db, r
 	}
 	db, r := open()
-	token, err := auth.NewService(db).Bootstrap()
+	var token string
+	err := auth.NewService(db).Bootstrap(func(value string) error { token = value; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

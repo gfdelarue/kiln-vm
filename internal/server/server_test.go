@@ -572,7 +572,7 @@ func TestWriteBootstrapTokenFile(t *testing.T) {
 		t.Fatalf("read token: %v", err)
 	}
 	if string(content) != "kiln_vm_test_token\n" {
-		t.Fatalf("token content = %q", string(content))
+		t.Fatal("wrong token content")
 	}
 	info, err := os.Stat(tokenPath)
 	if err != nil {
@@ -666,5 +666,22 @@ func TestMetricsRoutesAreRegisteredBehindAuth(t *testing.T) {
 	}
 	if rec.Body.String() == "404 page not found\n" {
 		t.Fatalf("vm metrics route was not registered")
+	}
+}
+
+func TestBootstrapReplacesSymlinkWithoutWritingThroughIt(t *testing.T) {
+	dir := t.TempDir()
+	path, target := filepath.Join(dir, "bootstrap"), filepath.Join(dir, "target")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBootstrapTokenFile(path, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("followed existing symlink")
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatal("expected private token file")
 	}
 }

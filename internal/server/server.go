@@ -158,6 +158,11 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	r.Use(mw.TimeoutExceptStreaming(60 * time.Second))
 
 	authService := auth.NewService(db)
+	if err := authService.Bootstrap(func(token string) error {
+		return writeBootstrapTokenFile(cfg.BootstrapTokenFile, token)
+	}); err != nil {
+		return nil, fmt.Errorf("bootstrap auth: %w", err)
+	}
 	mgr := machine.NewManager(cfg, db)
 
 	imgService := image.NewService(db, cfg.DataDir, cfg.AgentBinPath)
@@ -202,17 +207,6 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	mgr.RecoverRunning()
 	mgr.StartNetworkReconciler(requestBaseCtx, leases)
 	vmService.StartPowerManager(requestBaseCtx, leases)
-
-	token, err := authService.Bootstrap()
-	if err != nil {
-		slog.Error("failed to bootstrap auth", "error", err)
-	} else if token != "" {
-		if err := writeBootstrapTokenFile(cfg.BootstrapTokenFile, token); err != nil {
-			slog.Error("failed to write bootstrap token file; logging the token instead", "path", cfg.BootstrapTokenFile, "error", err, "token", token)
-		} else {
-			slog.Info("wrote bootstrap token", "path", cfg.BootstrapTokenFile)
-		}
-	}
 
 	registerRoutes(r, authService, leases, vmService, diskService, metricsService)
 
@@ -284,15 +278,24 @@ func uint64FromConfigMB(value int64) uint64 {
 
 func writeBootstrapTokenFile(path string, token string) error {
 	if strings.TrimSpace(path) == "" {
-		return nil
+		return fmt.Errorf("bootstrap token file path is required")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create bootstrap token directory: %w", err)
 	}
-	if err := os.WriteFile(path, []byte(token+"\n"), 0600); err != nil {
-		return fmt.Errorf("write bootstrap token: %w", err)
+	f, err := os.CreateTemp(filepath.Dir(path), ".bootstrap-*")
+	if err != nil {
+		return err
 	}
-	return nil
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(token + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // StartWithReady starts kiln-vm's selected transport and calls ready only after
