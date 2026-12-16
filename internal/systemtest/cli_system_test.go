@@ -122,6 +122,9 @@ func TestCLIPersistentVMWorkflow(t *testing.T) {
 	if _, err := client.waitForVMState(ctx, name, models.MachineStateRunning); err != nil {
 		t.Fatalf("wait for VM running: %v", err)
 	}
+	if err := client.waitForExecReady(ctx, vm.ID); err != nil {
+		t.Fatalf("wait for guest exec before measuring streaming latency: %v", err)
+	}
 	t.Run("streams output before completion", func(t *testing.T) {
 		assertCLIExecStreamsBeforeCompletion(t, xdgConfigHome, name)
 	})
@@ -188,7 +191,7 @@ func assertCLIExecRunsBeyondGenericTimeout(t *testing.T, xdgConfigHome, vmName s
 	if elapsed < 60*time.Second {
 		t.Fatalf("long-running exec completed in %s, want at least 60s", elapsed)
 	}
-	if stdout != "kiln-vm-exec-long-start\nkiln-exec-long-done\n" || stderr != "" {
+	if stdout != "kiln-vm-exec-long-start\nkiln-vm-exec-long-done\n" || stderr != "" {
 		t.Fatalf("long-running exec output: stdout=%q stderr=%q", stdout, stderr)
 	}
 }
