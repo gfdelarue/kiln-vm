@@ -3,12 +3,14 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/gfdelarue/kiln-vm/internal/api"
 	"github.com/gfdelarue/kiln-vm/internal/auth"
 	"github.com/gfdelarue/kiln-vm/internal/disk"
+	"github.com/gfdelarue/kiln-vm/internal/execwire"
 	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/metrics"
 	mw "github.com/gfdelarue/kiln-vm/internal/middleware"
@@ -31,6 +33,15 @@ func registerRoutes(r chi.Router, authService *auth.Service, leases *maintenance
 	})
 
 	r.Group(func(r chi.Router) {
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ProtoMajor == 1 && r.Method == http.MethodPost && strings.TrimSpace(r.Header.Get("Content-Type")) == execwire.MediaType {
+					// The CLI keeps stdin open until the response, including on auth and maintenance errors.
+					_ = http.NewResponseController(w).EnableFullDuplex()
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
 		r.Use(mw.BearerAuth(authService))
 		admin := api.MaintenanceHandler{Service: leases}
 		r.Post("/admin/maintenance-lease", admin.Acquire)

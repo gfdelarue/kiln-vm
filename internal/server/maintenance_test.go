@@ -2,14 +2,17 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/gfdelarue/kiln-vm/internal/auth"
+	"github.com/gfdelarue/kiln-vm/internal/execwire"
 	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/store"
@@ -84,4 +87,49 @@ func TestMaintenanceSurvivesRestartAndGuardsEveryMutation(t *testing.T) {
 	request("POST", "/tokens", `{"name":"first"}`, lease.Token, 201)
 	request("DELETE", endpoint, "", lease.Token, 204)
 	request("POST", "/tokens", `{"name":"second"}`, "", 201)
+}
+
+func TestRejectedDuplexExecRespondsBeforeStdinCloses(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := auth.NewService(db)
+	token, err := service.CreateToken("test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases := maintenance.NewService(db)
+	if _, err := leases.Acquire(t.Context(), token.ID, models.AcquireMaintenanceLeaseRequest{Purpose: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	registerRoutes(r, service, leases, nil, nil, nil)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+	client := srv.Client()
+	client.Timeout = 3 * time.Second
+	for _, code := range []int{401, 423} {
+		body, stdin := io.Pipe()
+		defer stdin.Close()
+		req, err := http.NewRequest("POST", srv.URL+"/vms/test/exec", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", execwire.MediaType)
+		if code == 423 {
+			req.Header.Set("Authorization", "Bearer "+token.PlainToken)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		stdin.Close()
+		if err != nil || resp.StatusCode != code {
+			t.Fatalf("status %d, want %d: %v", resp.StatusCode, code, err)
+		}
+	}
 }
