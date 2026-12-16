@@ -25,6 +25,7 @@ type Machine struct {
 	Libvirt       *LibvirtDomainSpec `json:"libvirt,omitempty"`
 	ImageID       string             `json:"image_id"`
 	NetworkPolicy string             `json:"network_policy,omitempty"`
+	Slice         string             `json:"slice,omitempty"`
 	State         MachineState       `json:"state"`
 	VCPUs         int                `json:"-"`
 	CPU           CPUConfig          `json:"cpu"`
@@ -80,6 +81,7 @@ type CreateMachineRequest struct {
 	Libvirt       *LibvirtDomainSpec `json:"libvirt,omitempty"`
 	ImageID       string             `json:"image_id"`
 	NetworkPolicy string             `json:"network_policy,omitempty"`
+	Slice         string             `json:"slice,omitempty"`
 	CPU           *CPUConfig         `json:"cpu,omitempty"`
 	VCPUs         int                `json:"-"`
 	MemoryMB      int                `json:"memory_mb"`

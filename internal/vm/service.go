@@ -910,6 +910,7 @@ func (s *Service) Create(ctx context.Context, req *models.CreateVMRequest) (*mod
 		Libvirt:       libvirtdomain.Clone(profile.Libvirt),
 		ImageID:       imageID,
 		NetworkPolicy: plan.NetworkPolicy,
+		Slice:         plan.Slice,
 		CPU:           &plan.CPU,
 		MemoryMB:      plan.MemoryMB,
 		RootfsSizeMB:  rootfsSizeMB,
@@ -1099,6 +1100,25 @@ func (s *Service) UpdatePowerPolicy(ctx context.Context, ref string, policy mode
 		if _, err := s.Start(ctx, record.ID); err != nil {
 			return nil, fmt.Errorf("start vm for power policy %s: %w", normalized.Mode, err)
 		}
+	}
+	return s.Get(record.ID)
+}
+
+type machineSliceSetter interface {
+	SetSlice(id, slice string) (*models.Machine, error)
+}
+
+func (s *Service) UpdateSlice(ref, slice string) (*models.VM, error) {
+	record, err := s.getRecord(ref)
+	if err != nil {
+		return nil, err
+	}
+	setter, ok := s.machines.(machineSliceSetter)
+	if !ok {
+		return nil, fmt.Errorf("machine service does not support slices")
+	}
+	if _, err := setter.SetSlice(record.MachineID, slice); err != nil {
+		return nil, err
 	}
 	return s.Get(record.ID)
 }
@@ -1630,6 +1650,7 @@ func composeVM(record *models.VMRecord, m *models.Machine) *models.VM {
 		Image:         record.VMImage,
 		Labels:        record.Labels,
 		NetworkPolicy: m.NetworkPolicy,
+		Slice:         m.Slice,
 		State:         m.State,
 		IP:            m.IP,
 		GatewayIP:     m.GatewayIP,

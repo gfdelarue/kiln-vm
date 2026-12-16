@@ -13,6 +13,7 @@ type VM struct {
 	Image         string                  `json:"image,omitempty"`
 	Labels        map[string]string       `json:"labels,omitempty"`
 	NetworkPolicy string                  `json:"network_policy,omitempty"`
+	Slice         string                  `json:"slice,omitempty"`
 	State         MachineState            `json:"state"`
 	IP            string                  `json:"ip,omitempty"`
 	GatewayIP     string                  `json:"gateway_ip,omitempty"`
@@ -50,6 +51,7 @@ type CreateVMRequest struct {
 	Image         string            `json:"image,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	NetworkPolicy string            `json:"network_policy,omitempty"`
+	Slice         string            `json:"slice,omitempty"`
 	CPU           *CPUConfig        `json:"cpu,omitempty"`
 	VCPUs         int               `json:"-"`
 	MemoryMB      int               `json:"memory_mb,omitempty"`
@@ -63,6 +65,7 @@ type VMCreatePlan struct {
 	Image               string            `json:"image,omitempty"`
 	Labels              map[string]string `json:"labels,omitempty"`
 	NetworkPolicy       string            `json:"network_policy,omitempty"`
+	Slice               string            `json:"slice,omitempty"`
 	CPU                 CPUConfig         `json:"cpu"`
 	MemoryMB            int               `json:"memory_mb"`
 	DiskSizeMB          int64             `json:"disk_size_mb"`
@@ -136,6 +139,10 @@ type VerifyVMCapabilitiesResponse struct {
 
 type UpdateVMPowerRequest struct {
 	Policy VMPowerPolicy `json:"policy"`
+}
+
+type UpdateVMSliceRequest struct {
+	Slice string `json:"slice"`
 }
 
 type VMProfile struct {

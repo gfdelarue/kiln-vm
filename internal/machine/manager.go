@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -119,6 +120,7 @@ func NewManager(cfg *config.Config, db MachineStore) *Manager {
 			MaxRunningVMs:    cfg.MaxRunningVMs,
 			MaxTotalVCPUs:    cfg.MaxTotalVCPUs,
 			PooledCPUs:       cfg.PooledCPUs,
+			HostCPUs:         runtime.NumCPU(),
 			MaxTotalMemoryMB: cfg.MaxTotalMemoryMB,
 		},
 		bootGenerations: make(map[string]uint64),
@@ -319,6 +321,9 @@ func validateCreateRequest(req *models.CreateMachineRequest) error {
 	if err := normalizeCreateRequestCPU(req); err != nil {
 		return err
 	}
+	if err := models.ValidateSlice(req.Slice, req.Backend, req.CPU.Kind); err != nil {
+		return &apierr.ValidationError{Field: "slice", Message: err.Error(), Cause: err}
+	}
 	if req.MemoryMB <= 0 {
 		req.MemoryMB = 512
 	}
@@ -341,8 +346,8 @@ func normalizeCreateRequestCPU(req *models.CreateMachineRequest) error {
 	if cpu.Kind == "" {
 		cpu.Kind = "shared"
 	}
-	if cpu.Kind != "shared" && cpu.Kind != "pooled" && cpu.Kind != "dedicated" {
-		return &apierr.ValidationError{Field: "cpu.kind", Message: `must be "shared", "pooled" or "dedicated"`}
+	if cpu.Kind != "shared" && cpu.Kind != "pooled" && cpu.Kind != "weighted" && cpu.Kind != "dedicated" {
+		return &apierr.ValidationError{Field: "cpu.kind", Message: `must be "shared", "pooled", "weighted" or "dedicated"`}
 	}
 	if cpu.Kind == "pooled" && req.Backend != "" && req.Backend != "firecracker" {
 		return &apierr.ValidationError{Field: "cpu.kind", Message: "pooled CPU requires the firecracker backend"}
@@ -371,8 +376,8 @@ func normalizeCreateRequestCPU(req *models.CreateMachineRequest) error {
 	if cpu.VCPUs == 0 {
 		cpu.VCPUs = ceilDiv(cpu.Millis, 1000)
 	}
-	if cpu.Kind == "pooled" && (cpu.Millis%1000 != 0 || cpu.VCPUs != cpu.Millis/1000) {
-		return &apierr.ValidationError{Field: "cpu", Message: "pooled CPU must declare a whole number of guest vCPUs"}
+	if (cpu.Kind == "pooled" || cpu.Kind == "weighted") && (cpu.Millis%1000 != 0 || cpu.VCPUs != cpu.Millis/1000) {
+		return &apierr.ValidationError{Field: "cpu", Message: cpu.Kind + " CPU must declare a whole number of guest vCPUs"}
 	}
 	req.VCPUs = cpu.VCPUs
 	return nil
@@ -446,6 +451,7 @@ func (m *Manager) Create(ctx context.Context, req *models.CreateMachineRequest) 
 		GuestOS:       req.GuestOS,
 		ImageID:       imageID,
 		NetworkPolicy: req.NetworkPolicy,
+		Slice:         req.Slice,
 		State:         models.MachineStateCreating,
 		VCPUs:         req.VCPUs,
 		CPU:           *req.CPU,
@@ -1574,4 +1580,21 @@ func copyFile(ctx context.Context, src, dst string) error {
 		return fmt.Errorf("copy sparse file: %w", err)
 	}
 	return nil
+}
+
+func (m *Manager) SetSlice(id, slice string) (*models.Machine, error) {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+
+	machine, err := m.getMachine(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := models.ValidateSlice(slice, machine.Backend, machine.CPU.Kind); err != nil {
+		return nil, &apierr.ValidationError{Field: "slice", Message: err.Error(), Cause: err}
+	}
+	if err := m.db.UpdateMachineSlice(machine.ID, slice); err != nil {
+		return nil, fmt.Errorf("update machine slice: %w", err)
+	}
+	return m.getMachine(machine.ID)
 }

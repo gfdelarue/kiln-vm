@@ -11,6 +11,7 @@ type ResourceLimits struct {
 	MaxRunningVMs    int
 	MaxTotalVCPUs    int
 	PooledCPUs       int
+	HostCPUs         int
 	MaxTotalMemoryMB int
 }
 
@@ -50,6 +51,9 @@ func checkResourceAdmission(existing []models.Machine, excludeID string, req *mo
 			return &apierr.ValidationError{Field: "cpu.vcpus", Message: "guest vCPUs exceed the configured pool"}
 		}
 	}
+	if req.CPU != nil && req.CPU.Kind == "weighted" && req.VCPUs > limits.HostCPUs {
+		return &apierr.ValidationError{Field: "cpu.vcpus", Message: fmt.Sprintf("weighted CPU allows at most the host's %d CPUs", limits.HostCPUs)}
+	}
 	usage := activeResourceUsage(existing, excludeID)
 	nextRunning := usage.RunningVMs + 1
 	nextCPUMillis := usage.TotalCPUMillis + requestCPUMillis(req) + limits.PooledCPUs*1000
@@ -67,8 +71,12 @@ func checkResourceAdmission(existing []models.Machine, excludeID string, req *mo
 	return nil
 }
 
+func borrowsIdleCPU(kind string) bool {
+	return kind == "pooled" || kind == "weighted"
+}
+
 func machineCPUMillis(machine models.Machine) int {
-	if machine.CPU.Kind == "pooled" {
+	if borrowsIdleCPU(machine.CPU.Kind) {
 		return 0
 	}
 	if machine.CPU.Millis > 0 {
@@ -78,7 +86,7 @@ func machineCPUMillis(machine models.Machine) int {
 }
 
 func requestCPUMillis(req *models.CreateMachineRequest) int {
-	if req.CPU != nil && req.CPU.Kind == "pooled" {
+	if req.CPU != nil && borrowsIdleCPU(req.CPU.Kind) {
 		return 0
 	}
 	if req.CPU != nil && req.CPU.Millis > 0 {

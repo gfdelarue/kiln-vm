@@ -277,6 +277,12 @@ in
       description = "Maximum total vCPUs across running/creating/stopping VMs.";
     };
 
+    pooledCPULimit = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 0;
+      description = "CPUs reserved for the shared pool of pooled Firecracker VMs. Zero disables the pool.";
+    };
+
     maxTotalMemoryMB = lib.mkOption {
       type = lib.types.int;
       default = 8192;
@@ -473,6 +479,7 @@ in
         pkgs.openssh
         pkgs.qemu_kvm
         pkgs.swtpm
+        pkgs.systemd
         pkgs.util-linux
         pkgs.virt-manager
       ];
@@ -498,6 +505,7 @@ in
         KILN_VM_GUEST_DNS_PROBE_NAME = cfg.guestDNSProbeName;
         KILN_VM_MAX_RUNNING_VMS = toString cfg.maxRunningVMs;
         KILN_VM_MAX_TOTAL_VCPUS = toString cfg.maxTotalVCPUs;
+        KILN_VM_POOLED_CPU_LIMIT = toString cfg.pooledCPULimit;
         KILN_VM_MAX_TOTAL_MEMORY_MB = toString cfg.maxTotalMemoryMB;
         KILN_VM_MAX_VM_DISK_MB = toString cfg.maxVMDiskMB;
         KILN_VM_IMAGE_BUILD_TIMEOUT = cfg.imageBuildTimeout;

@@ -1221,3 +1221,14 @@ func (s *lifecycleContractStore) UpdateMachineMemory(id string, memoryMB int) er
 	machine.MemoryMB = memoryMB
 	return nil
 }
+
+func (s *lifecycleContractStore) UpdateMachineSlice(id, slice string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	machine, ok := s.machines[id]
+	if !ok {
+		return sql.ErrNoRows
+	}
+	machine.Slice = slice
+	return nil
+}

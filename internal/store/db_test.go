@@ -87,6 +87,7 @@ func TestMachineCreate(t *testing.T) {
 	m := &models.Machine{
 		ID:        "m-1",
 		Name:      "test-vm",
+		Slice:     "ci.slice",
 		ImageID:   "img-1",
 		State:     models.MachineStateCreating,
 		VCPUs:     2,
@@ -102,6 +103,16 @@ func TestMachineCreate(t *testing.T) {
 	got, err := db.GetMachine("m-1")
 	if err != nil {
 		t.Fatalf("GetMachine: %v", err)
+	}
+	if got.Slice != "ci.slice" {
+		t.Fatalf("slice = %q, want ci.slice", got.Slice)
+	}
+	if err := db.UpdateMachineSlice(m.ID, "ci-linux.slice"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := db.ListMachines()
+	if err != nil || len(listed) != 1 || listed[0].Slice != "ci-linux.slice" {
+		t.Fatalf("ListMachines after slice update = %+v, %v", listed, err)
 	}
 	if got.Name != "test-vm" {
 		t.Errorf("Name = %q, want %q", got.Name, "test-vm")

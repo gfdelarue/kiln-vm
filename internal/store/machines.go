@@ -8,12 +8,12 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
-const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at`
+const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, slice, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at`
 
 func (db *DB) CreateMachine(m *models.Machine) error {
 	_, err := db.Exec(`INSERT INTO machines (`+machineColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.Name, m.Backend, m.GuestOS, libvirtJSON(m.Libvirt), m.ImageID, m.NetworkPolicy, m.State, m.VCPUs, m.CPU.Kind, m.CPU.Millis, m.MemoryMB, m.VSockCID,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.Name, m.Backend, m.GuestOS, libvirtJSON(m.Libvirt), m.ImageID, m.NetworkPolicy, m.Slice, m.State, m.VCPUs, m.CPU.Kind, m.CPU.Millis, m.MemoryMB, m.VSockCID,
 		m.IP, m.GatewayIP, m.TAPDevice, m.NetworkCIDR, m.NetworkIndex, m.GuestMAC, m.Netmask, m.Error, diagnosticsJSON(m.Diagnostics), m.CreatedAt, m.UpdatedAt,
 	)
 	if err != nil {
@@ -54,7 +54,7 @@ func (db *DB) ListMachines() ([]models.Machine, error) {
 func scanMachine(row scanner) (*models.Machine, error) {
 	m := &models.Machine{}
 	var diagnostics, libvirtSpec string
-	if err := row.Scan(&m.ID, &m.Name, &m.Backend, &m.GuestOS, &libvirtSpec, &m.ImageID, &m.NetworkPolicy, &m.State, &m.VCPUs, &m.CPU.Kind, &m.CPU.Millis, &m.MemoryMB, &m.VSockCID,
+	if err := row.Scan(&m.ID, &m.Name, &m.Backend, &m.GuestOS, &libvirtSpec, &m.ImageID, &m.NetworkPolicy, &m.Slice, &m.State, &m.VCPUs, &m.CPU.Kind, &m.CPU.Millis, &m.MemoryMB, &m.VSockCID,
 		&m.IP, &m.GatewayIP, &m.TAPDevice, &m.NetworkCIDR, &m.NetworkIndex, &m.GuestMAC, &m.Netmask, &m.Error, &diagnostics, &m.CreatedAt, &m.UpdatedAt); err != nil {
 		return nil, fmt.Errorf("scan machine: %w", err)
 	}
@@ -177,6 +177,17 @@ func (db *DB) UpdateMachineMemory(id string, memoryMB int) error {
 	_, err := db.Exec(`UPDATE machines SET memory_mb = ?, updated_at = ? WHERE id = ?`, memoryMB, time.Now().UTC(), id)
 	if err != nil {
 		return fmt.Errorf("update machine memory: %w", err)
+	}
+	return nil
+}
+
+func (db *DB) UpdateMachineSlice(id, slice string) error {
+	_, err := db.Exec(`
+		UPDATE machines SET slice = ?, updated_at = ? WHERE id = ?`,
+		slice, time.Now().UTC(), id,
+	)
+	if err != nil {
+		return fmt.Errorf("update machine slice: %w", err)
 	}
 	return nil
 }

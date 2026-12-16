@@ -131,6 +131,7 @@ func parseVMCreateCommand(cmd *cobra.Command, name string) (models.CreateVMReque
 	profile, _ := cmd.Flags().GetString("profile")
 	imageRef, _ := cmd.Flags().GetString("image")
 	disk, _ := cmd.Flags().GetString("disk")
+	slice, _ := cmd.Flags().GetString("slice")
 	networkPolicy, _ := cmd.Flags().GetString("network-policy")
 	cpuFlag, _ := cmd.Flags().GetString("cpu")
 	cpuKind, _ := cmd.Flags().GetString("cpu-kind")
@@ -169,6 +170,7 @@ func parseVMCreateCommand(cmd *cobra.Command, name string) (models.CreateVMReque
 		Image:         imageRef,
 		Labels:        labels,
 		NetworkPolicy: networkPolicy,
+		Slice:         slice,
 		CPU:           cpu,
 		MemoryMB:      memoryMB,
 		DiskSizeMB:    diskSizeMB,
@@ -193,7 +195,7 @@ var vmGetCmd = &cobra.Command{
 		if jsonOutput {
 			return json.NewEncoder(os.Stdout).Encode(vm)
 		}
-		printTable([]string{"NAME", "STATE", "PROFILE", "IP", "CPU", "MEMORY", "DISK", "POWER", "IDLE"}, [][]string{{
+		printTable([]string{"NAME", "STATE", "PROFILE", "IP", "CPU", "MEMORY", "DISK", "POWER", "IDLE", "SLICE"}, [][]string{{
 			vm.Name,
 			string(vm.State),
 			vm.Profile,
@@ -203,6 +205,7 @@ var vmGetCmd = &cobra.Command{
 			fmt.Sprintf("%dMB", vm.DiskSizeMB),
 			string(vm.Power.Policy.Mode),
 			formatIdleTimeout(vm.Power.Policy.IdleTimeoutSeconds),
+			withDash(vm.Slice),
 		}})
 		if len(vm.Capabilities) > 0 {
 			fmt.Println()
@@ -250,6 +253,36 @@ var vmPowerCmd = &cobra.Command{
 			formatTimePtr(vm.Power.LastStoppedAt),
 			vm.Power.StopReason,
 		}})
+		return nil
+	},
+}
+
+var vmSliceCmd = &cobra.Command{
+	Use:   "slice <name-or-id> [slice]",
+	Short: "Set the systemd slice a VM runs in from its next start",
+	Args:  cobra.RangeArgs(1, 2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		clearSlice, _ := cmd.Flags().GetBool("clear")
+		if clearSlice == (len(args) == 2) {
+			return fmt.Errorf("give either a slice or --clear")
+		}
+		slice := ""
+		if !clearSlice {
+			slice = args[1]
+		}
+		c, err := NewClientFromConfig()
+		if err != nil {
+			return err
+		}
+		var vm models.VM
+		if err := c.Patch("/vms/"+args[0]+"/slice", &models.UpdateVMSliceRequest{Slice: slice}, &vm); err != nil {
+			return err
+		}
+		if vm.Slice == "" {
+			fmt.Printf("VM %s runs in no slice from its next start\n", vm.Name)
+		} else {
+			fmt.Printf("VM %s runs in %s from its next start\n", vm.Name, vm.Slice)
+		}
 		return nil
 	},
 }
@@ -488,6 +521,7 @@ func init() {
 		vmStartCmd,
 		vmStopCmd,
 		vmPowerCmd,
+		vmSliceCmd,
 		vmVerifyCmd,
 		vmDeleteCmd,
 		vmExecCmd,
@@ -511,9 +545,10 @@ func init() {
 	vmListCmd.Flags().StringArray("label", nil, "Show VMs with this label, as key=value or key; repeat to require all")
 	vmCreateCmd.Flags().String("disk", "", "Root disk size in MiB, or with M/G suffix")
 	vmCreateCmd.Flags().String("network-policy", "", "Network policy: isolated-web restricts guests to public HTTP/HTTPS and gateway DNS")
+	vmCreateCmd.Flags().String("slice", "", "Run Firecracker in a systemd slice, for example ci.slice")
 	vmCreateCmd.Flags().String("cpu", "", "CPU allocation (for example 1, 0.25, or 250m; profile default when omitted)")
-	vmCreateCmd.Flags().String("cpu-kind", "shared", "CPU kind: shared (per-VM quota), pooled (guest vCPUs sharing the host pool), or dedicated")
-	vmCreateCmd.Flags().Int("vcpus", 0, "Guest vCPU count, which --cpu does not change (profile default when omitted)")
+	vmCreateCmd.Flags().String("cpu-kind", "shared", "CPU kind: shared (quota), pooled (host pool) or weighted (no quota, requires --slice)")
+	vmCreateCmd.Flags().Int("vcpus", 0, "Guest vCPU count, which --cpu does not change for shared CPU (profile default when omitted)")
 	vmCreateCmd.Flags().Int("memory-mb", 0, "Memory in MiB (profile default when omitted)")
 	vmCreateCmd.Flags().String("power", "", "Power policy mode: manual, always, on_demand, or warm")
 	vmCreateCmd.Flags().String("idle", "", "Idle timeout for on_demand or warm power modes (for example 10m)")
@@ -522,6 +557,7 @@ func init() {
 	vmPowerCmd.Flags().String("mode", "", "Power policy mode: manual, always, on_demand, or warm")
 	vmPowerCmd.Flags().String("idle", "", "Idle timeout for on_demand or warm power modes (for example 10m)")
 	vmPowerCmd.Flags().Bool("json", false, "Print JSON output")
+	vmSliceCmd.Flags().Bool("clear", false, "Run the VM in kiln-vm's own cgroup again")
 	vmVerifyCmd.Flags().String("capability", "", "Verify only one declared capability")
 	vmVerifyCmd.Flags().Bool("force", false, "Rerun verification even if the capability is already ok")
 	vmVerifyCmd.Flags().Bool("json", false, "Print JSON output")
@@ -624,13 +660,14 @@ func printCapabilityConditions(conditions []models.VMCapabilityCondition) {
 }
 
 func printVMCreatePlan(plan models.VMCreatePlan) {
-	printTable([]string{"NAME", "PROFILE", "CPU", "MEMORY", "DISK", "POWER", "CAPABILITIES"}, [][]string{{
+	printTable([]string{"NAME", "PROFILE", "CPU", "MEMORY", "DISK", "POWER", "SLICE", "CAPABILITIES"}, [][]string{{
 		plan.Name,
 		plan.Profile,
 		formatCPU(plan.CPU),
 		fmt.Sprintf("%dMB", plan.MemoryMB),
 		fmt.Sprintf("%dMB", plan.DiskSizeMB),
 		string(plan.Power.Mode),
+		withDash(plan.Slice),
 		formatStringList(plan.ProfileCapabilities),
 	}})
 }

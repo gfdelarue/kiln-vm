@@ -177,6 +177,20 @@ func (h *VMHandler) UpdatePower(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, vm)
 }
 
+func (h *VMHandler) UpdateSlice(w http.ResponseWriter, r *http.Request) {
+	var req models.UpdateVMSliceRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	vm, err := h.service.UpdateSlice(chi.URLParam(r, "ref"), req.Slice)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, vm)
+}
+
 func (h *VMHandler) VerifyCapabilities(w http.ResponseWriter, r *http.Request) {
 	var req models.VerifyVMCapabilitiesRequest
 	if err := decodeOptionalJSON(r, &req); err != nil {

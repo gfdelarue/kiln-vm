@@ -26,6 +26,7 @@ CREATE TABLE machines (
 	libvirt_json TEXT NOT NULL DEFAULT '{}',
 	image_id TEXT NOT NULL,
 	network_policy TEXT NOT NULL DEFAULT '',
+	slice TEXT NOT NULL DEFAULT '',
 	state TEXT NOT NULL,
 	vcpus INTEGER NOT NULL,
 	cpu_kind TEXT NOT NULL DEFAULT '',
