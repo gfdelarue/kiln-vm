@@ -136,6 +136,7 @@ labels, VM images and guest access.
 
 - [VMs](docs/vms.md): lifecycle, profiles, labels, VM images, power, networking
   and guest access.
+- [Move stopped Kiln VMs to kiln-vm](docs/import.md)
 - [Operator guide](docs/operator-guide.md): configuration, storage, metrics,
   upgrades and troubleshooting.
 - [Management transport and TLS](docs/tls-setup.md): local, HTTPS and

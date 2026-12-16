@@ -4,6 +4,10 @@ This guide covers running `kiln-vmd` on a host: configuration, upgrades,
 storage, networking and health checks. [VMs](vms.md) covers using VMs once the
 daemon runs.
 
+To move existing guests, follow [Move stopped Kiln VMs to kiln-vm](import.md)
+before starting the new service. Older pre-release kiln-vm databases can have
+incompatible layouts. Keep those directories with their original builds.
+
 ## Check the host
 
 Run the doctor after you install or upgrade:
