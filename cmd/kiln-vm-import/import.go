@@ -79,12 +79,15 @@ func regular(path string) error {
 	if err != nil {
 		return fmt.Errorf("inspect file: %w", err)
 	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return fmt.Errorf("expected a non-empty regular file: %s", path)
+	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return fmt.Errorf("resolve file: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Size() == 0 || path != resolved {
-		return fmt.Errorf("expected a non-empty regular file without symlinks: %s", path)
+	if path != resolved {
+		return fmt.Errorf("unexpected symlink in path: %s", path)
 	}
 	return nil
 }
@@ -129,6 +132,7 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 		disks = append(disks, filepath.Join("images", img.ID, "rootfs.ext4"))
 	}
 	indexes := make(map[uint32]bool)
+	var identities []string
 	for _, m := range machines {
 		if err := validateMachine(m); err != nil {
 			return 0, fmt.Errorf("VM %q: %w", m.Name, err)
@@ -138,6 +142,12 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 		}
 		indexes[m.NetworkIndex] = true
 		disks = append(disks, filepath.Join("machines", m.ID, "rootfs.ext4"))
+		key := filepath.Join("machines", m.ID, "id_ed25519")
+		if err := regular(filepath.Join(o.from, key)); err == nil {
+			identities = append(identities, key)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
 	}
 	for _, rel := range disks {
 		if err := regular(filepath.Join(o.from, rel)); err != nil {
@@ -161,16 +171,10 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 		if err := install(dst, o.agent); err != nil {
 			return 0, fmt.Errorf("install guest runtime in %s: %w", rel, err)
 		}
-		if strings.HasPrefix(rel, "machines/") {
-			key := filepath.Join(filepath.Dir(rel), "id_ed25519")
-			if err := regular(filepath.Join(o.from, key)); !os.IsNotExist(err) {
-				if err != nil {
-					return 0, err
-				}
-				if err := hostfs.CopyFilePreserveSparse(ctx, filepath.Join(o.from, key), filepath.Join(stage, key), 0600); err != nil {
-					return 0, fmt.Errorf("copy guest SSH identity: %w", err)
-				}
-			}
+	}
+	for _, rel := range identities {
+		if err := hostfs.CopyFilePreserveSparse(ctx, filepath.Join(o.from, rel), filepath.Join(stage, rel), 0600); err != nil {
+			return 0, fmt.Errorf("copy guest SSH identity: %w", err)
 		}
 	}
 	return len(machines), nil

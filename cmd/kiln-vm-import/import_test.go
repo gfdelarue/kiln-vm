@@ -14,7 +14,10 @@ const machineID = "1c8f4459-4784-4c53-8373-b61e7c2aadc0"
 
 func source(t *testing.T, update string) options {
 	t.Helper()
-	parent := t.TempDir()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	o := options{from: filepath.Join(parent, "kiln"), to: filepath.Join(parent, "kiln-vm")}
 	db, err := store.Open(o.from)
 	if err != nil {
@@ -106,6 +109,36 @@ func TestImportKeepsSourceAndPublishesOnlyCompleteCopies(t *testing.T) {
 				t.Fatalf("%s: expected %s, %v", dir, want, err)
 			}
 		}
+	}
+}
+
+func TestImportChecksAndPreservesGuestIdentity(t *testing.T) {
+	o := source(t, "")
+	key := filepath.Join("machines", machineID, "id_ed25519")
+	src := filepath.Join(o.from, key)
+	if err := os.Symlink("missing", src); err != nil {
+		t.Fatal(err)
+	}
+	o.check = true
+	if _, err := o.run(t.Context(), nil); err == nil {
+		t.Fatal("accepted a dangling SSH identity symlink")
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	o.check = false
+	if _, err := o.run(t.Context(), func(string, string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(o.to, key)
+	if data, err := os.ReadFile(dst); err != nil || string(data) != "fixture" {
+		t.Fatalf("identity was not copied: %v", err)
+	}
+	if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("expected a private identity file: %v", err)
 	}
 }
 
