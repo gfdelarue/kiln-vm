@@ -152,3 +152,37 @@ func TestExecNegotiationRejectsUnsupportedRepresentationsBeforeExecution(t *test
 		t.Fatalf("executions = %d, want zero", executions.Load())
 	}
 }
+
+func TestDuplexExecErrorBeforeStartDoesNotWaitForBodyClose(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveExec(w, r, func(context.Context, execution.Request) execution.Outcome {
+			return execution.Outcome{Category: execution.CategoryTransportUnavailable, Message: "guest is unavailable"}
+		})
+	}))
+	defer server.Close()
+	body, stdin := io.Pipe()
+	defer stdin.Close()
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/vms/test/exec", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", execwire.MediaType)
+	req.Header.Set("Accept", execwire.MediaType)
+	go func() {
+		codec := execwire.NewCodec(nil, stdin)
+		if err := codec.WriteRequest(execwire.RequestFrame{Version: execwire.Version, Type: execwire.FrameStart, Start: &execwire.Start{Command: "true"}}); err != nil {
+			_ = stdin.CloseWithError(err)
+		}
+	}()
+	client := server.Client()
+	client.Timeout = 3 * time.Second
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusServiceUnavailable || !bytes.Contains(data, []byte("guest is unavailable")) {
+		t.Fatalf("response %d %s: %v", resp.StatusCode, data, err)
+	}
+}

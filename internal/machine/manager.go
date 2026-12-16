@@ -918,6 +918,9 @@ func (m *Manager) Start(ctx context.Context, id string) (*models.Machine, error)
 	if err != nil {
 		return nil, err
 	}
+	if machine.State == models.MachineStateRunning || machine.State == models.MachineStateCreating {
+		return machine, nil
+	}
 	canonicalID := machine.ID
 
 	if err := validateTransition(machine.State, models.MachineStateCreating); err != nil {

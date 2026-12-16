@@ -39,11 +39,11 @@ func serveExec(
 	r *http.Request,
 	run func(context.Context, execution.Request) execution.Outcome,
 ) {
-	defer r.Body.Close()
 	if strings.TrimSpace(r.Header.Get("Content-Type")) == execwire.MediaType {
 		serveExecDuplex(w, r, run)
 		return
 	}
+	defer r.Body.Close()
 	if strings.Contains(r.Header.Get("Accept"), "application/vnd.kiln-vm.exec-duplex") {
 		writeError(w, http.StatusUnsupportedMediaType, "exec duplex requires Content-Type "+execwire.MediaType)
 		return

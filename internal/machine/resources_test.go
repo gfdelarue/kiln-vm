@@ -272,3 +272,14 @@ func TestFirecrackerRestartPreservesCPUAllocation(t *testing.T) {
 		})
 	}
 }
+
+func TestStartAcceptsGuestAlreadyStartingOnDaemonBoot(t *testing.T) {
+	for _, state := range []models.MachineState{models.MachineStateCreating, models.MachineStateRunning} {
+		guest := canonicalLifecycleMachine(t, "autostart", state)
+		mgr := newLifecycleContractManager(t, newLifecycleContractStore(guest), nil)
+		got, err := mgr.Start(t.Context(), guest.ID)
+		if err != nil || got.ID != guest.ID || got.State != state {
+			t.Fatalf("start during %s = %+v, %v", state, got, err)
+		}
+	}
+}
