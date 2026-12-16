@@ -128,6 +128,9 @@ func migrate(db *sql.DB) error {
 	}
 	switch {
 	case version == schemaVersion:
+		if _, err := db.Exec("SELECT machines.slice, maintenance_lease.expires_at FROM machines, maintenance_lease LIMIT 0"); err != nil {
+			return fmt.Errorf("incompatible pre-release database, keep this directory with its original build and select a new KILN_VM_DATA_DIR: %w", err)
+		}
 		return nil
 	case version > schemaVersion:
 		return fmt.Errorf("database schema version %d is newer than this build supports (%d)", version, schemaVersion)

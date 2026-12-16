@@ -1,6 +1,8 @@
 package store
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1297,5 +1299,44 @@ func TestUpdateMachineCPURequiresStoppedMachine(t *testing.T) {
 	got, err := db.GetMachine(guest.ID)
 	if err != nil || got.CPU != cpu || got.VCPUs != 14 || got.Slice != "ci.slice" || got.State != models.MachineStateStopped {
 		t.Fatalf("stored CPU = %+v, %v", got, err)
+	}
+}
+
+func TestSQLiteConnectionSettingsPersistAcrossReconnect(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kiln ?#data")
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxIdleConns(0)
+	for name, want := range map[string]string{"journal_mode": "wal", "busy_timeout": "5000", "foreign_keys": "1"} {
+		var got string
+		if err := db.QueryRow("PRAGMA " + name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %s, want %s: %v", name, got, want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kiln-vm.db")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRejectsIncompletePreReleaseSchema(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DROP TABLE maintenance_lease"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := Open(dir); err == nil {
+		reopened.Close()
+		t.Fatal("accepted incomplete schema")
+	} else if !strings.Contains(err.Error(), "KILN_VM_DATA_DIR") {
+		t.Fatal(err)
 	}
 }
