@@ -16,7 +16,7 @@
         let
           pkgs = import nixpkgs { inherit system; };
           buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; };
-          goVendorHash = "sha256-kL79sHQV/9deoADIx3S8UYUXO4/YB0u3MK9hTgvHkvQ=";
+          goVendorHash = "sha256-ZTJnP3z9IlPKjhIdMO/9N3qLcfw2pNLzWLwb1qN3444=";
         in
         {
           checks.kiln-vmd-nixos-module = import ./nix/tests/kiln-vmd-module.nix {

@@ -233,3 +233,20 @@ sudo virsh list --all --name | grep '^kiln-vm-'
 sudo virsh net-destroy kiln-vm
 sudo virsh net-undefine kiln-vm
 ```
+
+## Pause changes during maintenance
+
+Send an authenticated `POST /admin/maintenance-lease` with a short purpose and
+a TTL, for example `{"purpose":"host upgrade","ttl_seconds":180}`. The TTL
+defaults to 120 seconds and must be between 15 and 300 seconds. Acquisition
+waits for active mutations, including shells and forwards, to drain. A 201
+response includes the secret `token` and `expires_at`. A 409 means another
+lease is active.
+
+Reads remain available. Changes return 423 unless the caller supplies the
+lease token in `X-Kiln-Maintenance-Lease` along with its normal bearer token.
+Background changes, including automatic starts, wait for release or expiry.
+The lease survives a daemon restart. Send an authenticated
+`DELETE /admin/maintenance-lease` with the same header to release it. Keep
+the token out of command arguments and logs. If acquisition times out, a lease
+may still have been granted. Wait for expiry before retrying.

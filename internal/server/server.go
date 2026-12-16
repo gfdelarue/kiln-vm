@@ -24,6 +24,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/disk"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/machine"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/metrics"
 	mw "github.com/gfdelarue/kiln-vm/internal/middleware"
 	"github.com/gfdelarue/kiln-vm/internal/store"
@@ -197,9 +198,10 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	)
 	metricsService := metrics.NewService(cfg, mgr, vmService, diskService)
 
+	leases := maintenance.NewService(db)
 	mgr.RecoverRunning()
-	mgr.StartNetworkReconciler(requestBaseCtx)
-	vmService.StartPowerManager(requestBaseCtx)
+	mgr.StartNetworkReconciler(requestBaseCtx, leases)
+	vmService.StartPowerManager(requestBaseCtx, leases)
 
 	token, err := authService.Bootstrap()
 	if err != nil {
@@ -212,7 +214,7 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 		}
 	}
 
-	registerRoutes(r, authService, vmService, diskService, metricsService)
+	registerRoutes(r, authService, leases, vmService, diskService, metricsService)
 
 	s, err := newManagementTransport(cfg, listeners, requestBaseCtx, cancelRequests, r)
 	if err != nil {

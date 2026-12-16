@@ -30,6 +30,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/disk"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/machine"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/metrics"
 	"github.com/gfdelarue/kiln-vm/internal/store"
 	"github.com/gfdelarue/kiln-vm/internal/version"
@@ -584,7 +585,7 @@ func TestWriteBootstrapTokenFile(t *testing.T) {
 
 func TestHealthReportsVersion(t *testing.T) {
 	router := chi.NewRouter()
-	registerRoutes(router, nil, nil, nil, nil)
+	registerRoutes(router, nil, nil, nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
@@ -636,7 +637,7 @@ func TestMetricsRoutesAreRegisteredBehindAuth(t *testing.T) {
 	metricsService := metrics.NewService(cfg, mgr, vmService, diskService)
 
 	router := chi.NewRouter()
-	registerRoutes(router, authService, vmService, diskService, metricsService)
+	registerRoutes(router, authService, maintenance.NewService(db), vmService, diskService, metricsService)
 
 	req := httptest.NewRequest(http.MethodGet, "/node/capacity", nil)
 	req.Header.Set("Authorization", "Bearer "+token.PlainToken)

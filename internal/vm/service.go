@@ -25,6 +25,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/libvirtdomain"
 	"github.com/gfdelarue/kiln-vm/internal/limits"
 	"github.com/gfdelarue/kiln-vm/internal/machine"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/refid"
 	"github.com/gfdelarue/kiln-vm/internal/windowsprofile"
@@ -1423,31 +1424,30 @@ func (s *Service) waitReadyTerminalState(record *models.VMRecord, lastErr error,
 	return stateErr
 }
 
-func (s *Service) ReconcilePowerOnDaemonStart(ctx context.Context) {
+func (s *Service) ReconcilePowerOnDaemonStart(ctx context.Context, leases *maintenance.Service) {
 	records, err := s.db.ListPowerStartVMs()
 	if err != nil {
 		slog.Error("list daemon-start VMs", "error", err)
 		return
 	}
 	for _, record := range records {
-		record := record
-		go func() {
+		go leases.RunWhenAvailable(ctx, func() {
 			if _, err := s.Start(ctx, record.ID); err != nil {
 				slog.Error("power daemon-start VM failed", "vm", record.Name, "mode", record.Power.Policy.Mode, "error", err)
 			}
-		}()
+		})
 	}
 }
 
-func (s *Service) StartPowerManager(ctx context.Context) {
-	s.ReconcilePowerOnDaemonStart(ctx)
-	go s.runIdleStopLoop(ctx, 30*time.Second)
-	go s.runGuestCacheReclaimLoop(ctx, 5*time.Minute)
+func (s *Service) StartPowerManager(ctx context.Context, leases *maintenance.Service) {
+	s.ReconcilePowerOnDaemonStart(ctx, leases)
+	go s.runIdleStopLoop(ctx, leases, 30*time.Second)
+	go s.runGuestCacheReclaimLoop(ctx, leases, 5*time.Minute)
 }
 
 const guestCacheReclaimCommand = `echo 5 > /sys/module/page_reporting/parameters/page_reporting_order; read -r load _ < /proc/loadavg; [ "${load%%.*}" -lt 1 ] || exit 0; sync; echo 1 > /proc/sys/vm/drop_caches`
 
-func (s *Service) runGuestCacheReclaimLoop(ctx context.Context, interval time.Duration) {
+func (s *Service) runGuestCacheReclaimLoop(ctx context.Context, leases *maintenance.Service, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -1455,12 +1455,12 @@ func (s *Service) runGuestCacheReclaimLoop(ctx context.Context, interval time.Du
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.ReclaimIdleGuestCaches(ctx)
+			s.reclaimIdleGuestCaches(ctx, leases)
 		}
 	}
 }
 
-func (s *Service) ReclaimIdleGuestCaches(ctx context.Context) {
+func (s *Service) reclaimIdleGuestCaches(ctx context.Context, leases *maintenance.Service) {
 	records, err := s.db.ListVMs()
 	if err != nil {
 		slog.Error("list VMs for guest cache reclaim", "error", err)
@@ -1471,16 +1471,21 @@ func (s *Service) ReclaimIdleGuestCaches(ctx context.Context) {
 		if err != nil || m.State != models.MachineStateRunning || m.Backend != "firecracker" {
 			continue
 		}
-		execCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		outcome := s.machines.Execute(execCtx, record.MachineID, execution.Request{Command: guestCacheReclaimCommand})
-		cancel()
-		if !outcome.Succeeded() {
-			slog.Warn("guest cache reclaim failed", "vm", record.Name, "exit_code", outcome.ExitCode, "error", outcome.Message)
+		if ctx.Err() != nil {
+			return
 		}
+		leases.RunWhenAvailable(ctx, func() {
+			execCtx, cancel := context.WithTimeout(ctx, time.Minute)
+			outcome := s.machines.Execute(execCtx, record.MachineID, execution.Request{Command: guestCacheReclaimCommand})
+			cancel()
+			if !outcome.Succeeded() {
+				slog.Warn("guest cache reclaim failed", "vm", record.Name, "exit_code", outcome.ExitCode, "error", outcome.Message)
+			}
+		})
 	}
 }
 
-func (s *Service) runIdleStopLoop(ctx context.Context, interval time.Duration) {
+func (s *Service) runIdleStopLoop(ctx context.Context, leases *maintenance.Service, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -1488,9 +1493,11 @@ func (s *Service) runIdleStopLoop(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := s.StopIdleVMs(ctx, time.Now().UTC()); err != nil {
-				slog.Error("idle-stop VM sweep failed", "error", err)
-			}
+			leases.RunWhenAvailable(ctx, func() {
+				if _, err := s.StopIdleVMs(ctx, time.Now().UTC()); err != nil {
+					slog.Error("idle-stop VM sweep failed", "error", err)
+				}
+			})
 		}
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/execution"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/libvirtdomain"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/store"
 )
@@ -1765,7 +1766,7 @@ func TestReclaimIdleGuestCachesDropsCachesOnRunningFirecrackerVMs(t *testing.T) 
 			}
 			svc := NewService(db, nil, machineService)
 
-			svc.ReclaimIdleGuestCaches(context.Background())
+			svc.reclaimIdleGuestCaches(context.Background(), maintenance.NewService(db))
 
 			if len(machineService.execCommands) != tc.wantExecs {
 				t.Fatalf("exec commands = %q, want %d", machineService.execCommands, tc.wantExecs)

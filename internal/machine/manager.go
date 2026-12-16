@@ -25,6 +25,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/guestagent"
 	"github.com/gfdelarue/kiln-vm/internal/hostfs"
 	imagepkg "github.com/gfdelarue/kiln-vm/internal/image"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/refid"
 )
@@ -207,7 +208,7 @@ func (m *Manager) RuntimeSnapshot(id string) RuntimeSnapshot {
 	return snapshot
 }
 
-func (m *Manager) StartNetworkReconciler(ctx context.Context) {
+func (m *Manager) StartNetworkReconciler(ctx context.Context, leases *maintenance.Service) {
 	if _, ok := m.network.(publicNetworkReconciler); !ok {
 		return
 	}
@@ -219,12 +220,14 @@ func (m *Manager) StartNetworkReconciler(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := m.reconcilePublicNetworkCycle(ctx); err != nil {
-					if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-						return
+				leases.RunWhenAvailable(ctx, func() {
+					if err := m.reconcilePublicNetworkCycle(ctx); err != nil {
+						if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+							return
+						}
+						slog.Error("failed to reconcile public network artifacts", "error", err)
 					}
-					slog.Error("failed to reconcile public network artifacts", "error", err)
-				}
+				})
 			}
 		}
 	}()

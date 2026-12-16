@@ -56,6 +56,16 @@ CREATE TABLE tokens (
 	expires_at DATETIME
 );
 
+CREATE TABLE maintenance_lease (
+    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+    id TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    owner_token_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE vms (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL UNIQUE,
