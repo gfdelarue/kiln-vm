@@ -15,8 +15,17 @@
       perSystem = flake-utils.lib.eachSystem supportedSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
-          buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; };
-          goVendorHash = "sha256-ZTJnP3z9IlPKjhIdMO/9N3qLcfw2pNLzWLwb1qN3444=";
+          goToolchain = if pkgs.lib.versionAtLeast pkgs.go_1_26.version "1.26.12"
+            then pkgs.go_1_26
+            else pkgs.go_1_26.overrideAttrs (old: rec {
+              version = "1.26.12";
+              src = pkgs.fetchurl {
+                url = "https://go.dev/dl/go${version}.src.tar.gz";
+                hash = "sha256-e6hJwtfQxIXHm+RGcKNpMQbmwWrbNz2NUPkvW9EAPAE=";
+              };
+            });
+          buildGoModule = pkgs.buildGoModule.override { go = goToolchain; };
+          goVendorHash = "sha256-7//5faWYDIpqnOC79YjMugVOXAa7l8MOdV1qhVDJ/+4=";
         in
         {
           checks.kiln-vmd-nixos-module = import ./nix/tests/kiln-vmd-module.nix {
@@ -106,7 +115,7 @@
           devShells.default = pkgs.mkShell {
             buildInputs = with pkgs; [
               # Go toolchain
-              go_1_26
+              goToolchain
 
               # Firecracker VMM
               firecracker
