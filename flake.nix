@@ -75,6 +75,11 @@
               };
             };
 
+            kiln = pkgs.runCommand "kiln-vm-compat" {} ''
+              mkdir -p "$out/bin"
+              ln -s ${self.packages.${system}.kiln-vm}/bin/kiln-vm "$out/bin/kiln"
+            '';
+
             kiln-vm-agent = buildGoModule {
               pname = "kiln-vm-agent";
               version = "0.1.0";

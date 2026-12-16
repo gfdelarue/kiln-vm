@@ -372,22 +372,36 @@ var vmDeleteCmd = &cobra.Command{
 	},
 }
 
+func execArgs(args []string) ([]string, error) {
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return nil, fmt.Errorf("provide a command after --")
+	}
+	return args, nil
+}
+
 var vmExecCmd = &cobra.Command{
-	Use:   "exec <name-or-id> <command> [args...]",
+	Use:   "exec <name-or-id> [--] <command> [args...]",
 	Short: "Execute a command in a persistent VM, waking it when policy allows",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		commandArgs, err := execArgs(args[1:])
+		if err != nil {
+			return err
+		}
 		c, err := NewClientFromConfig()
 		if err != nil {
 			return err
 		}
-		command := args[1]
-		if len(args) > 2 {
+		command := commandArgs[0]
+		if len(commandArgs) > 1 {
 			var vm models.VM
 			if err := c.Get("/vms/"+args[0], &vm); err != nil {
 				return err
 			}
-			command = vmExecCommand(vm.GuestOS, args[1:])
+			command = vmExecCommand(vm.GuestOS, commandArgs)
 		}
 		return executeRemoteCommand(c, "/vms/"+args[0]+"/exec", command)
 	},

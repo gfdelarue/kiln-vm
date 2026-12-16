@@ -14,12 +14,23 @@ type CLIConfig struct {
 	AllowInsecureHTTP bool   `json:"allow_insecure_http,omitempty"`
 }
 
+func clientEnv(key string) string {
+	if legacyCLI() {
+		return "KILN_" + key
+	}
+	return "KILN_VM_" + key
+}
+
 func configDir() string {
+	name := "kiln-vm"
+	if legacyCLI() {
+		name = "kiln"
+	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return filepath.Join(dir, "kiln-vm")
+		return filepath.Join(dir, name)
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "kiln-vm")
+	return filepath.Join(home, ".config", name)
 }
 
 func configPath() string {
@@ -54,21 +65,21 @@ func LoadConfig() (*CLIConfig, error) {
 	// Environment values override persisted values for this process only. An
 	// environment-provided API URL does not inherit consent persisted for a
 	// different URL; it needs its own explicit environment opt-in.
-	if v, ok := os.LookupEnv("KILN_VM_API_URL"); ok {
+	if v, ok := os.LookupEnv(clientEnv("API_URL")); ok {
 		cfg.APIURL = v
 		cfg.AllowInsecureHTTP = false
 	}
-	if v, ok := os.LookupEnv("KILN_VM_TOKEN"); ok {
+	if v, ok := os.LookupEnv(clientEnv("TOKEN")); ok {
 		cfg.Token = v
 	}
-	if value, ok := os.LookupEnv("KILN_VM_ALLOW_INSECURE_HTTP"); ok {
+	if value, ok := os.LookupEnv(clientEnv("ALLOW_INSECURE_HTTP")); ok {
 		switch value {
 		case "true":
 			cfg.AllowInsecureHTTP = true
 		case "false":
 			cfg.AllowInsecureHTTP = false
 		default:
-			return nil, fmt.Errorf("KILN_VM_ALLOW_INSECURE_HTTP must be exactly true or false, got %q", value)
+			return nil, fmt.Errorf("%s must be exactly true or false, got %q", clientEnv("ALLOW_INSECURE_HTTP"), value)
 		}
 	}
 
