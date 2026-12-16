@@ -1119,7 +1119,7 @@ func (s *Service) UpdateSlice(ref, slice string) (*models.VM, error) {
 		return nil, fmt.Errorf("machine service does not support slices")
 	}
 	if _, err := setter.SetSlice(record.MachineID, slice); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("update VM slice: %w", err)
 	}
 	return s.Get(record.ID)
 }

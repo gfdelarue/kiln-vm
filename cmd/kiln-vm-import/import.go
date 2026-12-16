@@ -31,11 +31,11 @@ func (o options) run(ctx context.Context, install func(string, string) error) (i
 	}
 	var err error
 	if o.from, err = filepath.EvalSymlinks(o.from); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("resolve Kiln directory: %w", err)
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(o.to))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("resolve destination parent: %w", err)
 	}
 	o.to = filepath.Join(parent, filepath.Base(o.to))
 	if rel, err := filepath.Rel(o.from, o.to); err != nil || filepath.IsLocal(rel) {
@@ -49,19 +49,19 @@ func (o options) run(ctx context.Context, install func(string, string) error) (i
 	}
 	stage, err := os.MkdirTemp(parent, ".kiln-vm-import-*")
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("create staging directory: %w", err)
 	}
 	defer os.RemoveAll(stage)
 	db, err := store.Open(stage)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("create destination database: %w", err)
 	}
 	count, err := o.populate(ctx, db, stage, install)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return 0, err
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("finish import: %w", err)
 	}
 	if !o.check {
 		if err := o.offline(); err != nil {
@@ -77,11 +77,11 @@ func (o options) run(ctx context.Context, install func(string, string) error) (i
 func regular(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("inspect file: %w", err)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve file: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 || path != resolved {
 		return fmt.Errorf("expected a non-empty regular file without symlinks: %s", path)
@@ -112,14 +112,14 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 	}
 	machines, err := db.ListMachines()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("list imported machines: %w", err)
 	}
 	if len(machines) == 0 {
 		return 0, errors.New("no stopped VMs to import")
 	}
 	images, err := db.ListImages()
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("list base images: %w", err)
 	}
 	var disks []string
 	for _, img := range images {
@@ -149,11 +149,11 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 	}
 	for _, rel := range disks {
 		if err := ctx.Err(); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("copy disks: %w", err)
 		}
 		dst := filepath.Join(stage, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0750); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("create disk directory: %w", err)
 		}
 		if err := hostfs.CopyFilePreserveSparse(ctx, filepath.Join(o.from, rel), dst, 0600); err != nil {
 			return 0, fmt.Errorf("copy %s: %w", rel, err)
@@ -168,7 +168,7 @@ func (o options) populate(ctx context.Context, db *store.DB, stage string, insta
 					return 0, err
 				}
 				if err := hostfs.CopyFilePreserveSparse(ctx, filepath.Join(o.from, key), filepath.Join(stage, key), 0600); err != nil {
-					return 0, err
+					return 0, fmt.Errorf("copy guest SSH identity: %w", err)
 				}
 			}
 		}
@@ -186,11 +186,11 @@ func validateMachine(m models.Machine) error {
 		return errors.New("expected a stopped Firecracker Linux VM with a valid machine ID")
 	}
 	if err := models.ValidateSlice(m.Slice, m.Backend, m.CPU.Kind); err != nil {
-		return err
+		return fmt.Errorf("validate slice: %w", err)
 	}
 	plan, err := machine.NewNetworkManagerWithDNSDataDir(m.NetworkCIDR, m.NetworkIndex, nil, "").Plan(m.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("plan network: %w", err)
 	}
 	if plan.TAPDevice != m.TAPDevice || plan.GuestIP != m.IP || plan.GatewayIP != m.GatewayIP || plan.Mask != m.Netmask || !strings.EqualFold(plan.GuestMAC, m.GuestMAC) || plan.BaseCIDR != m.NetworkCIDR {
 		return errors.New("inconsistent public network allocation")
@@ -202,7 +202,7 @@ func (o options) records(ctx context.Context, db *store.DB) error {
 	var expires time.Time
 	err := db.QueryRowContext(ctx, "SELECT expires_at FROM old.maintenance_lease WHERE slot=1").Scan(&expires)
 	if err != nil && err != sql.ErrNoRows {
-		return err
+		return fmt.Errorf("read maintenance lease: %w", err)
 	}
 	if time.Now().Before(expires) {
 		return errors.New("release the Kiln maintenance lease or wait for expiry")
@@ -212,7 +212,7 @@ func (o options) records(ctx context.Context, db *store.DB) error {
         WHERE v.id IS NULL OR v.image_id<>m.image_id OR coalesce(m.network_id,'')<>'' OR m.legacy_public_network_migration_pending<>0
         OR m.tap_device<>('kiln'||m.public_network_index) OR v.power_mode NOT IN ('manual','always','warm','on_demand')`).Scan(&invalid)
 	if err != nil {
-		return err
+		return fmt.Errorf("check machine ownership: %w", err)
 	}
 	if invalid > 0 {
 		return fmt.Errorf("%d incompatible machine(s), check VM ownership, network and power policy", invalid)
@@ -220,7 +220,7 @@ func (o options) records(ctx context.Context, db *store.DB) error {
 	if _, err := db.ExecContext(ctx, `INSERT INTO main.images (id,name,tag,boot_mode,size_mb,rootfs_path,created_at)
         SELECT id,name,tag,boot_mode,size_mb,?||'/images/'||id||'/rootfs.ext4',created_at FROM old.images
         WHERE id IN (SELECT image_id FROM old.vms)`, o.to); err != nil {
-		return err
+		return fmt.Errorf("import images: %w", err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO main.machines
         (id,name,backend,guest_os,image_id,network_policy,slice,state,vcpus,cpu_kind,cpu_millis,memory_mb,vsock_cid,
@@ -228,12 +228,12 @@ func (o options) records(ctx context.Context, db *store.DB) error {
         SELECT id,name,backend,guest_os,image_id,network_policy,slice,state,vcpus,cpu_kind,cpu_millis,memory_mb,vsock_cid,
         ip,gateway_ip,'kv'||public_network_index,public_network_cidr,public_network_index,public_guest_mac,public_netmask,created_at,updated_at
         FROM old.machines`); err != nil {
-		return err
+		return fmt.Errorf("import machines: %w", err)
 	}
 	const fields = `id,name,profile,machine_id,image_id,disk_size_mb,power_mode,power_idle_timeout_seconds,
         power_last_activity_at,power_last_started_at,power_last_stopped_at,power_stop_reason,created_at,updated_at`
 	if _, err := db.ExecContext(ctx, "INSERT INTO main.vms ("+fields+") SELECT "+fields+" FROM old.vms"); err != nil {
-		return err
+		return fmt.Errorf("import VMs: %w", err)
 	}
 	if o.access {
 		_, err = db.ExecContext(ctx, `INSERT INTO main.tokens (id,name,hash,created_at,expires_at)

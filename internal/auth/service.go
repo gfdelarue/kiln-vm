@@ -35,7 +35,10 @@ func (s *Service) Bootstrap(save func(string) error) error {
 	if err := save(plain); err != nil {
 		return fmt.Errorf("save bootstrap token: %w", err)
 	}
-	return s.db.CreateToken(&models.Token{ID: uuid.NewString(), Name: "admin-bootstrap", Hash: hash, CreatedAt: time.Now().UTC()})
+	if err := s.db.CreateToken(&models.Token{ID: uuid.NewString(), Name: "admin-bootstrap", Hash: hash, CreatedAt: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("register bootstrap token: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) CreateToken(name string, expiresIn *int) (*models.CreateTokenResponse, error) {

@@ -307,7 +307,7 @@ func unmountRootfsDir(mountDir string) error {
 func InstallRuntime(rootfsPath, agentBinPath string) (err error) {
 	mountDir, err := os.MkdirTemp("", "kiln-vm-runtime-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("create runtime mountpoint: %w", err)
 	}
 	defer os.Remove(mountDir)
 

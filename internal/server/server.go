@@ -285,17 +285,20 @@ func writeBootstrapTokenFile(path string, token string) error {
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".bootstrap-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("create private bootstrap file: %w", err)
 	}
 	defer os.Remove(f.Name())
 	if _, err := f.WriteString(token + "\n"); err != nil {
 		_ = f.Close()
-		return err
+		return fmt.Errorf("write bootstrap file: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return fmt.Errorf("close bootstrap file: %w", err)
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return fmt.Errorf("publish bootstrap file: %w", err)
+	}
+	return nil
 }
 
 // StartWithReady starts kiln-vm's selected transport and calls ready only after

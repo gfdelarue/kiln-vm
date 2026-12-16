@@ -22,7 +22,7 @@ func Open(dataDir string) (*DB, error) {
 	dbPath := filepath.Join(dataDir, "kiln-vm.db")
 	abs, err := filepath.Abs(dbPath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolve database path: %w", err)
 	}
 	options := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)", "journal_mode(WAL)"}}
 	dsn := url.URL{Scheme: "file", Path: abs, RawQuery: options.Encode()}
