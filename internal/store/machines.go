@@ -191,3 +191,18 @@ func (db *DB) UpdateMachineSlice(id, slice string) error {
 	}
 	return nil
 }
+
+func (db *DB) UpdateMachineCPU(id string, cpu models.CPUConfig) error {
+	result, err := db.Exec(`UPDATE machines SET vcpus=?,cpu_millis=?,updated_at=? WHERE id=? AND state='stopped'`, cpu.VCPUs, cpu.Millis, time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("update machine CPU: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check CPU update: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("machine %s is no longer stopped", id)
+	}
+	return nil
+}

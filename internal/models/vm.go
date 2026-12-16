@@ -246,3 +246,7 @@ type PrepareVMProfileRequest struct {
 	Refresh            bool   `json:"refresh,omitempty"`
 	WaitTimeoutSeconds int    `json:"wait_timeout_seconds,omitempty"`
 }
+
+type UpdateVMCPURequest struct {
+	VCPUs int `json:"vcpus"`
+}

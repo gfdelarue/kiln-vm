@@ -57,6 +57,7 @@ func registerRoutes(r chi.Router, authService *auth.Service, vmService *vmservic
 		r.Patch("/vms/{ref}/power", vmHandler.UpdatePower)
 		r.Patch("/vms/{ref}/slice", vmHandler.UpdateSlice)
 		r.Get("/vms/{ref}/memory", vmHandler.Memory)
+		r.Patch("/vms/{ref}/cpu", vmHandler.UpdateCPU)
 		r.Patch("/vms/{ref}/memory", vmHandler.Memory)
 		r.Post("/vms/{ref}/verify", vmHandler.VerifyCapabilities)
 		r.Delete("/vms/{ref}", vmHandler.Delete)

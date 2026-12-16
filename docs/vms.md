@@ -312,6 +312,46 @@ pool counts against `KILN_VM_MAX_TOTAL_VCPUS` once, whatever the number of VMs
 in it. `KILN_VM_POOLED_CPU_LIMIT` defaults to 0, which turns pooling off, and
 cannot exceed `KILN_VM_MAX_TOTAL_VCPUS`.
 
+## Run Linux VMs in a systemd slice
+
+Use `--slice` on a systemd host to group Firecracker guests under a host CPU
+or memory policy. For example, give a CI guest 14 vCPUs without a per-VM quota.
+
+```bash
+kiln-vm create runner --profile ubuntu-docker --cpu-kind weighted --cpu 14 --slice ci.slice
+kiln-vm slice runner ci-linux.slice
+```
+
+The second command changes placement at the next boot. Each boot creates
+a new `kiln-vm-*.scope`. Systemd removes the scope when Firecracker exits.
+
+A weighted VM needs a slice. Its vCPU count must be a whole number up to
+the host CPU count. It has CPU weight 100 and reserves no CPU time. The
+slice controls its share under load. A shared VM keeps its quota in a
+slice. Use `kiln-vm slice runner --clear` on a shared VM to return it to
+kiln-vm's cgroup at the next boot. Pooled VMs always use the pool cgroup.
+
+## Change a stopped VM's vCPU count
+
+Use `kiln-vm cpu runner --json` to inspect the current count and CPU policy
+without waking the guest. Drain any work before stopping it.
+
+```bash
+kiln-vm stop runner
+kiln-vm cpu runner --vcpus 14
+kiln-vm start runner
+kiln-vm exec runner -- 'grep -c ^processor /proc/cpuinfo'
+```
+
+The new count takes effect at the next boot. The VM keeps its disk, IDs,
+power policy and slice. Shared VMs keep their CPU-time quota. Weighted and
+pooled VMs use whole CPUs, so their `millis` value tracks the new count.
+
+`PATCH /vms/{ref}/cpu` accepts `{"vcpus":14}` and returns the CPU settings.
+The VM must be a stopped Firecracker VM. The count must be 1 to 32, within
+the host CPU count for weighted VMs or the configured pool for pooled VMs.
+The daemon checks aggregate capacity when the VM starts.
+
 ## Adjust Firecracker memory
 
 `kiln-vm memory <name-or-id> --json` reads a running VM's balloon without

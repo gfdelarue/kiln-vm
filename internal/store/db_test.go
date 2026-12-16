@@ -1277,3 +1277,25 @@ func TestTokenWithExpiry(t *testing.T) {
 		t.Fatal("expected ExpiresAt to be set")
 	}
 }
+
+func TestUpdateMachineCPURequiresStoppedMachine(t *testing.T) {
+	db := openTestDB(t)
+	guest := &models.Machine{ID: "cpu", Name: "ci", ImageID: "image", Backend: "firecracker", GuestOS: "linux", State: models.MachineStateRunning, Slice: "ci.slice", VCPUs: 24, CPU: models.CPUConfig{VCPUs: 24, Kind: "weighted", Millis: 24000}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := db.CreateMachine(guest); err != nil {
+		t.Fatal(err)
+	}
+	cpu := models.CPUConfig{VCPUs: 14, Millis: 14000, Kind: "weighted"}
+	if err := db.UpdateMachineCPU(guest.ID, cpu); err == nil {
+		t.Fatal("resized a running VM")
+	}
+	if err := db.UpdateMachineState(guest.ID, models.MachineStateStopped, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateMachineCPU(guest.ID, cpu); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetMachine(guest.ID)
+	if err != nil || got.CPU != cpu || got.VCPUs != 14 || got.Slice != "ci.slice" || got.State != models.MachineStateStopped {
+		t.Fatalf("stored CPU = %+v, %v", got, err)
+	}
+}

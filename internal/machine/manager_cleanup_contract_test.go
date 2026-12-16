@@ -1232,3 +1232,15 @@ func (s *lifecycleContractStore) UpdateMachineSlice(id, slice string) error {
 	machine.Slice = slice
 	return nil
 }
+
+func (s *lifecycleContractStore) UpdateMachineCPU(id string, cpu models.CPUConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	machine, ok := s.machines[id]
+	if !ok {
+		return sql.ErrNoRows
+	}
+	machine.CPU = cpu
+	machine.VCPUs = cpu.VCPUs
+	return nil
+}
