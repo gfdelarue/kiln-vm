@@ -238,7 +238,9 @@ func (o options) records(ctx context.Context, db *store.DB) error {
 	if o.access {
 		_, err = db.ExecContext(ctx, `INSERT INTO main.tokens (id,name,hash,created_at,expires_at)
             SELECT id,name,hash,created_at,expires_at FROM old.tokens`)
-		return err
+		if err != nil {
+			return fmt.Errorf("import admin tokens: %w", err)
+		}
 	}
 	return nil
 }
