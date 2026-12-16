@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -111,7 +112,7 @@ func (b *Builder) Build(ctx context.Context, imageID, name, tag, dockerfile, con
 		return "", nil, fmt.Errorf("container to ext4: %w", err)
 	}
 
-	if err := injectRuntime(stagedRootfsPath, b.agentBinPath); err != nil {
+	if err := InstallRuntime(stagedRootfsPath, b.agentBinPath); err != nil {
 		return "", nil, fmt.Errorf("inject runtime: %w", err)
 	}
 
@@ -303,14 +304,17 @@ func unmountRootfsDir(mountDir string) error {
 	return nil
 }
 
-func injectRuntime(rootfsPath, agentBinPath string) error {
-	mountDir := rootfsPath + ".mount"
-	os.MkdirAll(mountDir, 0750)
+func InstallRuntime(rootfsPath, agentBinPath string) (err error) {
+	mountDir, err := os.MkdirTemp("", "kiln-vm-runtime-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(mountDir)
 
 	if out, err := exec.Command("mount", "-o", "loop,nodev,nosuid,noexec", rootfsPath, mountDir).CombinedOutput(); err != nil {
 		return fmt.Errorf("mount: %s: %w", out, err)
 	}
-	defer cleanupMountedRootfsDir(mountDir, rootfsPath)
+	defer func() { err = errors.Join(err, unmountRootfsDir(mountDir)) }()
 
 	root, err := os.OpenRoot(mountDir)
 	if err != nil {
@@ -512,6 +516,8 @@ fi
 if [ -x /etc/kiln-vm/boot.sh ]; then
   echo "kiln-vm-init: starting persistent boot hook"
   /etc/kiln-vm/boot.sh >/dev/console 2>&1 &
+elif [ ! -e /etc/kiln-vm/boot.sh ] && [ -x /etc/kiln/boot.sh ]; then
+  /etc/kiln/boot.sh >/dev/console 2>&1 &
 fi
 
 echo "kiln-vm-init: persistent VM ready"

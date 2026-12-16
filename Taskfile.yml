@@ -41,6 +41,7 @@ tasks:
     cmds:
       - go build -o bin/kiln-vmd ./cmd/kiln-vmd
       - go build -o bin/kiln-vm ./cmd/kiln-vm
+      - go build -o bin/kiln-vm-import ./cmd/kiln-vm-import
       - go build -o bin/kiln-vm-profile-artifact ./cmd/kiln-vm-profile-artifact
       - bash -c 'CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/kiln-vm-agent-amd64 ./cmd/kiln-vm-agent'
       - bash -c 'CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o bin/kiln-vm-agent-arm64 ./cmd/kiln-vm-agent'

@@ -33,6 +33,7 @@
               env.CGO_ENABLED = "0";
               subPackages = [
                 "cmd/kiln-vmd"
+                "cmd/kiln-vm-import"
                 "cmd/kiln-vm-agent"
               ];
               postInstall = ''

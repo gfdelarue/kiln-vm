@@ -7,8 +7,8 @@ over vsock.
 
 ## Layout
 
-- `cmd/`: the four binaries, `kiln-vmd`, `kiln-vm`, `kiln-vm-agent` and
-  `kiln-vm-profile-artifact`.
+- `cmd/`: the five binaries, `kiln-vmd`, `kiln-vm`, `kiln-vm-agent` and
+  `kiln-vm-profile-artifact` plus the offline `kiln-vm-import` tool.
 - `internal/server`, `internal/api`: HTTP routes and handlers.
 - `internal/vm`: VM records, profiles, power policies and profile images.
 - `internal/machine`: the Firecracker and libvirt backends, TAP networking,
