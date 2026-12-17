@@ -7,6 +7,7 @@ type VM struct {
 	Name          string                  `json:"name"`
 	Profile       string                  `json:"profile"`
 	Backend       string                  `json:"backend"`
+	AdoptedUUID   string                  `json:"adopted_uuid,omitempty"`
 	GuestOS       string                  `json:"guest_os,omitempty"`
 	MachineID     string                  `json:"machine_id"`
 	ImageID       string                  `json:"image_id"`
@@ -43,6 +44,20 @@ type VMRecord struct {
 	Power      VMPower
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+}
+
+const AdoptedProfile = "libvirt-adopted"
+
+type AdoptVMRequest struct {
+	Name    string `json:"name"`
+	UUID    string `json:"uuid"`
+	GuestOS string `json:"guest_os"`
+	Check   bool   `json:"check,omitempty"`
+}
+
+type ReleaseVMRequest struct {
+	Name string `json:"name"`
+	UUID string `json:"uuid"`
 }
 
 type CreateVMRequest struct {

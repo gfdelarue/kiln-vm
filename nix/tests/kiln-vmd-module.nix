@@ -34,6 +34,12 @@ let
   defaultAllowedTCPPorts = defaults.config.networking.firewall.allowedTCPPorts;
   defaultAllowedUDPPorts = defaults.config.networking.firewall.allowedUDPPorts;
 
+  adoption = mkDaemonSystem {
+    services.kiln-vmd.libvirtAdoptUUIDs = [
+      "d877feb3-37bb-460f-846a-03f6814f2ffe"
+      "e282021b-1c95-4b9d-9ff9-bd6c9f071c96"
+    ];
+  };
   customGuestDNSProbe = mkDaemonSystem {
     services.kiln-vmd.guestDNSProbeName = "probe.example.test.";
   };
@@ -222,6 +228,12 @@ assert lib.assertMsg
     && defaultEnvironment.KILN_VM_ACME_LISTEN_ADDR == ":80"
     && defaultEnvironment.KILN_VM_GUEST_DNS_PROBE_NAME == "example.com.")
   "kiln-vmd NixOS module must render the safe management transport defaults";
+assert lib.assertMsg
+  (builtins.elem "libvirtd.socket" defaultAfter
+    && defaultEnvironment.KILN_VM_LIBVIRT_ADOPT_UUIDS == ""
+    && adoption.config.systemd.services.kiln-vmd.environment.KILN_VM_LIBVIRT_ADOPT_UUIDS
+      == "d877feb3-37bb-460f-846a-03f6814f2ffe,e282021b-1c95-4b9d-9ff9-bd6c9f071c96")
+  "kiln-vmd must only permit adoption of explicitly listed domain UUIDs";
 assert lib.assertMsg
   (moduleFailures customGuestDNSProbe == [ ]
     && customGuestDNSProbe.config.systemd.services.kiln-vmd.environment.KILN_VM_GUEST_DNS_PROBE_NAME == "probe.example.test.")

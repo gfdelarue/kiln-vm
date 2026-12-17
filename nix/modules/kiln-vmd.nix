@@ -360,6 +360,12 @@ in
       description = "Libvirt connection URI used for qemu-backed profiles such as windows11.";
     };
 
+    libvirtAdoptUUIDs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Domain UUIDs the host permits kiln-vmd to adopt and power on or off.";
+    };
+
     libvirtNetwork = lib.mkOption {
       type = lib.types.str;
       default = "kiln-vm";
@@ -463,7 +469,7 @@ in
       # The daemon reconciles its own narrowly scoped INPUT hook. Ordering after
       # the host firewall avoids an unnecessary first-pass repair at boot; this
       # does not delegate rule ownership to the NixOS firewall or open :53.
-      after = [ "network.target" "firewall.service" ];
+      after = [ "network.target" "firewall.service" "libvirtd.socket" ];
       wantedBy = [ "multi-user.target" ];
       path = [
         pkgs.coreutils
@@ -515,6 +521,7 @@ in
         KILN_VM_PROFILE_IMAGE_PULL_TIMEOUT = cfg.profileImagePullTimeout;
         KILN_VM_BOOTSTRAP_TOKEN_FILE = cfg.bootstrapTokenFile;
         KILN_VM_LIBVIRT_CONNECT_URI = cfg.libvirtConnectURI;
+        KILN_VM_LIBVIRT_ADOPT_UUIDS = lib.concatStringsSep "," cfg.libvirtAdoptUUIDs;
         KILN_VM_LIBVIRT_NETWORK = cfg.libvirtNetwork;
         KILN_VM_LIBVIRT_CIDR = cfg.libvirtCIDR;
         KILN_VM_WINDOWS_PROFILE_DIR = cfg.windowsProfileDir;

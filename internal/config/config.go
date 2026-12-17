@@ -58,6 +58,7 @@ type Config struct {
 	GuestDNSProxyUpstreams        []string
 	GuestDNSProbeName             string
 	BootstrapTokenFile            string
+	LibvirtAdoptUUIDs             []string
 	LibvirtConnectURI             string
 	LibvirtNetwork                string
 	LibvirtCIDR                   string
@@ -110,6 +111,7 @@ func Load() (*Config, error) {
 		GuestDNSProxyUpstreams:        guestDNS.ProxyUpstreams,
 		GuestDNSProbeName:             envOrDefault("KILN_VM_GUEST_DNS_PROBE_NAME", "example.com."),
 		BootstrapTokenFile:            envOrDefault("KILN_VM_BOOTSTRAP_TOKEN_FILE", ""),
+		LibvirtAdoptUUIDs:             envListOrDefault("KILN_VM_LIBVIRT_ADOPT_UUIDS", nil),
 		LibvirtConnectURI:             envOrDefault("KILN_VM_LIBVIRT_CONNECT_URI", "qemu:///system"),
 		LibvirtNetwork:                envOrDefault("KILN_VM_LIBVIRT_NETWORK", DefaultLibvirtNetwork),
 		LibvirtCIDR:                   envOrDefault("KILN_VM_LIBVIRT_CIDR", DefaultLibvirtCIDR),

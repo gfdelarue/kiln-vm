@@ -23,9 +23,10 @@ over vsock.
 
 ## Keep the scope
 
-kiln-vm manages persistent VMs on one host. Linux guests run on Firecracker.
-libvirt and QEMU are only for Windows guests. New features should fit that
-scope; propose anything larger in an issue first.
+kiln-vm manages persistent VMs on one host. Create Linux guests on Firecracker
+and Windows guests on libvirt and QEMU. Existing Linux and Windows libvirt
+domains can opt into power management by UUID. Leave their definitions,
+storage and networks with libvirt. Propose anything larger in an issue first.
 
 ## Test
 

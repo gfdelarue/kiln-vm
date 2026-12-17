@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -8,11 +9,11 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
-const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, slice, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at`
+const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, slice, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at, adopted_uuid`
 
 func (db *DB) CreateMachine(m *models.Machine) error {
 	_, err := db.Exec(`INSERT INTO machines (`+machineColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 		m.ID, m.Name, m.Backend, m.GuestOS, libvirtJSON(m.Libvirt), m.ImageID, m.NetworkPolicy, m.Slice, m.State, m.VCPUs, m.CPU.Kind, m.CPU.Millis, m.MemoryMB, m.VSockCID,
 		m.IP, m.GatewayIP, m.TAPDevice, m.NetworkCIDR, m.NetworkIndex, m.GuestMAC, m.Netmask, m.Error, diagnosticsJSON(m.Diagnostics), m.CreatedAt, m.UpdatedAt,
 	)
@@ -54,10 +55,12 @@ func (db *DB) ListMachines() ([]models.Machine, error) {
 func scanMachine(row scanner) (*models.Machine, error) {
 	m := &models.Machine{}
 	var diagnostics, libvirtSpec string
+	var adoptedUUID sql.NullString
 	if err := row.Scan(&m.ID, &m.Name, &m.Backend, &m.GuestOS, &libvirtSpec, &m.ImageID, &m.NetworkPolicy, &m.Slice, &m.State, &m.VCPUs, &m.CPU.Kind, &m.CPU.Millis, &m.MemoryMB, &m.VSockCID,
-		&m.IP, &m.GatewayIP, &m.TAPDevice, &m.NetworkCIDR, &m.NetworkIndex, &m.GuestMAC, &m.Netmask, &m.Error, &diagnostics, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		&m.IP, &m.GatewayIP, &m.TAPDevice, &m.NetworkCIDR, &m.NetworkIndex, &m.GuestMAC, &m.Netmask, &m.Error, &diagnostics, &m.CreatedAt, &m.UpdatedAt, &adoptedUUID); err != nil {
 		return nil, fmt.Errorf("scan machine: %w", err)
 	}
+	m.AdoptedUUID = adoptedUUID.String
 	m.CPU.VCPUs = m.VCPUs
 	if libvirtSpec != "" && libvirtSpec != "{}" {
 		m.Libvirt = &models.LibvirtDomainSpec{}

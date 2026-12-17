@@ -33,6 +33,7 @@ import (
 
 type Store interface {
 	CreateVM(vm *models.VMRecord) error
+	RegisterAdoption(*models.VMRecord, *models.Machine, bool) error
 	GetVM(ref string) (*models.VMRecord, error)
 	GetVMByMachineID(machineID string) (*models.VMRecord, error)
 	ListVMs() ([]models.VMRecord, error)
@@ -1091,6 +1092,9 @@ func (s *Service) UpdatePowerPolicy(ctx context.Context, ref string, policy mode
 	if err != nil {
 		return nil, err
 	}
+	if record.Profile == models.AdoptedProfile && normalized.Mode != models.VMPowerModeManual && normalized.Mode != models.VMPowerModeAlways {
+		return nil, &apierr.ValidationError{Field: "power.mode", Message: "adopted domains support manual and always"}
+	}
 	if err := s.db.UpdateVMPowerPolicy(record.ID, normalized); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, &apierr.NotFoundError{Resource: "vm", ID: ref}
@@ -1244,6 +1248,9 @@ func (s *Service) Delete(ref string) error {
 	record, err := s.getRecord(ref)
 	if err != nil {
 		return err
+	}
+	if record.Profile == models.AdoptedProfile {
+		return fmt.Errorf("use release for adopted VMs: %w", apierr.ErrConflict)
 	}
 	if s.isSavingImage(record.ID) {
 		return fmt.Errorf("VM %q is being saved as an image: %w", record.Name, apierr.ErrConflict)
@@ -1651,6 +1658,7 @@ func composeVM(record *models.VMRecord, m *models.Machine) *models.VM {
 		Name:          record.Name,
 		Profile:       record.Profile,
 		Backend:       m.Backend,
+		AdoptedUUID:   m.AdoptedUUID,
 		GuestOS:       m.GuestOS,
 		MachineID:     record.MachineID,
 		ImageID:       record.ImageID,

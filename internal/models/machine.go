@@ -21,6 +21,7 @@ type Machine struct {
 	ID            string             `json:"id"`
 	Name          string             `json:"name"`
 	Backend       string             `json:"backend"`
+	AdoptedUUID   string             `json:"adopted_uuid,omitempty"`
 	GuestOS       string             `json:"guest_os,omitempty"`
 	Libvirt       *LibvirtDomainSpec `json:"libvirt,omitempty"`
 	ImageID       string             `json:"image_id"`

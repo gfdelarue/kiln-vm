@@ -395,6 +395,16 @@ func (m *Manager) checkResourceAdmission(excludeID string, req *models.CreateMac
 	if err != nil {
 		return fmt.Errorf("list machines for resource admission: %w", err)
 	}
+	for i := range machines {
+		if machines[i].ID == excludeID || machines[i].AdoptedUUID == "" {
+			continue
+		}
+		m.refreshAdopted(&machines[i])
+		if machines[i].State == models.MachineStateError {
+			// Reserve the last known allocation while libvirt cannot confirm a shutdown.
+			machines[i].State = models.MachineStateRunning
+		}
+	}
 	machines = m.reconcileExitedStoppingMachines(machines)
 	return checkResourceAdmission(machines, excludeID, req, m.limits)
 }
@@ -850,13 +860,21 @@ func shouldCleanupRuntimeOnExit(state models.MachineState) bool {
 }
 
 func (m *Manager) Get(id string) (*models.Machine, error) {
-	return m.getMachine(id)
+	guest, err := m.getMachine(id)
+	if err != nil {
+		return nil, err
+	}
+	m.refreshAdopted(guest)
+	return guest, nil
 }
 
 func (m *Manager) List() ([]models.Machine, error) {
 	machines, err := m.db.ListMachines()
 	if err != nil {
 		return nil, fmt.Errorf("list machines: %w", err)
+	}
+	for i := range machines {
+		m.refreshAdopted(&machines[i])
 	}
 	return machines, nil
 }
@@ -868,6 +886,9 @@ func (m *Manager) Stop(id string) error {
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return err
+	}
+	if machine.AdoptedUUID != "" {
+		return m.stopAdopted(machine)
 	}
 	canonicalID := machine.ID
 
@@ -916,6 +937,9 @@ func (m *Manager) Start(ctx context.Context, id string) (*models.Machine, error)
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return nil, err
+	}
+	if machine.AdoptedUUID != "" {
+		return m.startAdopted(ctx, machine)
 	}
 	if machine.State == models.MachineStateRunning || machine.State == models.MachineStateCreating {
 		return machine, nil
@@ -1113,6 +1137,9 @@ func (m *Manager) Delete(id string) error {
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return err
+	}
+	if machine.AdoptedUUID != "" {
+		return fmt.Errorf("use release for adopted VMs: %w", apierr.ErrConflict)
 	}
 	canonicalID := machine.ID
 	if isLibvirtMachine(machine) {
@@ -1417,6 +1444,16 @@ func (m *Manager) RecoverRunning() {
 	}
 
 	for _, machine := range machines {
+		if machine.AdoptedUUID != "" {
+			m.refreshAdopted(&machine)
+			if err := m.db.UpdateMachineState(machine.ID, machine.State, machine.Error); err != nil {
+				slog.Warn("adopted VM recovery failed", "machine", machine.ID, "error", err)
+			}
+			if machine.State == models.MachineStateRunning {
+				m.runStartHooks(machine.ID)
+			}
+			continue
+		}
 		if isLibvirtMachine(&machine) {
 			state, err := libvirtDomainState(context.Background(), m.cfg.LibvirtConnectURI, libvirtDomainName(&machine))
 			if err == nil && state == "running" {

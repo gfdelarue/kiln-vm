@@ -289,6 +289,7 @@ type scanner interface {
 
 func scanVMRow(row scanner) (*models.VMRecord, error) {
 	var vm models.VMRecord
+	var imageID sql.NullString
 	var mode string
 	var lastActivityAt sql.NullTime
 	var lastStartedAt sql.NullTime
@@ -299,7 +300,7 @@ func scanVMRow(row scanner) (*models.VMRecord, error) {
 		&vm.Name,
 		&vm.Profile,
 		&vm.MachineID,
-		&vm.ImageID,
+		&imageID,
 		&vm.VMImage,
 		&labelsJSON,
 		&vm.DiskSizeMB,
@@ -318,6 +319,7 @@ func scanVMRow(row scanner) (*models.VMRecord, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scan vm: %w", err)
 	}
+	vm.ImageID = imageID.String
 	vm.Labels = labels
 	vm.Power.Policy.Mode = models.VMPowerMode(mode)
 	vm.Power.LastActivityAt = nullTimePtr(lastActivityAt)

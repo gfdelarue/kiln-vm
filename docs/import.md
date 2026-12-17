@@ -8,7 +8,8 @@ guest disks and keep the source offline until you finish or roll back.
 The importer supports the public IPv4 network with one /30 per Firecracker
 guest. It rejects running guests, private networks, incomplete network
 migrations, libvirt guests, machines without a VM and active maintenance
-leases. Manage any external libvirt domains separately. The importer leaves
+leases. [Adopt external libvirt domains](adoption.md) after the import.
+The importer leaves
 unused base images, build caches, logs and runtime sockets behind.
 
 ## Prepare the host

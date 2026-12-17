@@ -64,6 +64,8 @@ func registerRoutes(r chi.Router, authService *auth.Service, leases *maintenance
 		mutate.Delete("/vm-images/{ref}", vmHandler.DeleteImage)
 
 		mutate.Post("/vms/plan", vmHandler.PlanCreate)
+		mutate.Post("/vms/adopt", vmHandler.Adopt)
+		mutate.Post("/vms/release", vmHandler.Release)
 		mutate.Post("/vms", vmHandler.Create)
 		r.Get("/vms", vmHandler.List)
 		r.Get("/vms/{ref}", vmHandler.Get)

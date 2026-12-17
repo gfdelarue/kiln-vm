@@ -51,8 +51,9 @@ adds a file of extra variables.
 | `KILN_VM_IMAGE_BUILD_DIR` | `KILN_VM_DATA_DIR/build` | Scratch space for local image builds. |
 | `KILN_VM_IMAGE_MIN_FREE_MB` | `2048` | Free space an image build needs before it starts. |
 | `KILN_VM_GUEST_DNS_SERVERS` | unset | Give guests these DNS servers instead of the gateway proxy. |
-| `KILN_VM_LIBVIRT_CONNECT_URI` | `qemu:///system` | libvirt connection for Windows VMs. |
-| `KILN_VM_LIBVIRT_NETWORK` | `kiln-vm` | libvirt network for Windows VMs. kiln-vmd creates and starts `kiln-vm` itself. Any other network must already exist. |
+| `KILN_VM_LIBVIRT_CONNECT_URI` | `qemu:///system` | libvirt connection for Windows profiles and adopted domains. |
+| `KILN_VM_LIBVIRT_ADOPT_UUIDS` | Empty | Comma-separated UUIDs eligible for [adoption](adoption.md) and power control. |
+| `KILN_VM_LIBVIRT_NETWORK` | `kiln-vm` | libvirt network for the `windows11` profile. kiln-vmd creates and starts `kiln-vm` itself. Any other network must already exist. |
 | `KILN_VM_LIBVIRT_CIDR` | `10.232.0.0/24` | Range for the `kiln-vm` libvirt network. Must not overlap `KILN_VM_BRIDGE_CIDR`. |
 | `KILN_VM_WINDOWS_PROFILE_DIR` | `KILN_VM_DATA_DIR/windows-profiles` | Where prepared Windows images live. |
 | `KILN_VM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -126,9 +127,9 @@ restarts it on upgrade through Debian's service helpers, which honour
 `policy-rc.d`. In a chroot, it does not start the service. A failed start or
 restart fails the package configuration step.
 
-Stopping `kiln-vmd` stops every running Linux VM. Windows VMs keep running
-under libvirt, and the new daemon adopts them. After the upgrade, the daemon
-starts the Linux VMs again as [power modes](vms.md#power-modes) describe.
+Stopping `kiln-vmd` stops running Firecracker VMs. Libvirt domains keep
+running. On startup the daemon checks their state and starts VMs according
+to their [power modes](vms.md#power-modes).
 
 ## Manage storage
 
@@ -230,7 +231,9 @@ sudo iptables -w 5 -t nat -S POSTROUTING | grep kiln-vm
 Delete only rules and links that carry kiln-vm's comments and aliases. Never
 flush a whole chain you did not create.
 
-If you ran Windows VMs, delete their libvirt domains and the `kiln-vm` network:
+Release adopted domains before uninstalling. Keep their definitions and
+networks. Only remove domains the `windows11` profile created. Check that
+no other domain uses the `kiln-vm` network before removing it.
 
 ```bash
 sudo virsh list --all --name | grep '^kiln-vm-'

@@ -4,9 +4,10 @@ kiln-vm runs persistent microVMs on a Linux host. Each VM keeps its root disk
 across stops, starts and daemon restarts, so you can install tools, keep state
 and come back to it later.
 
-Linux VMs run on [Firecracker](https://firecracker-microvm.github.io/) and boot
+New Linux VMs run on [Firecracker](https://firecracker-microvm.github.io/) and boot
 in seconds. Windows 11 VMs run on libvirt and QEMU from installation media you
-supply.
+supply. You can also [manage power for existing Linux and Windows libvirt
+domains](docs/adoption.md) while keeping their disks and hardware settings.
 
 ```bash
 kiln-vm create dev --profile debian
@@ -137,6 +138,7 @@ labels, VM images and guest access.
 - [VMs](docs/vms.md): lifecycle, profiles, labels, VM images, power, networking
   and guest access.
 - [Move stopped Kiln VMs to kiln-vm](docs/import.md)
+- [Adopt existing libvirt domains](docs/adoption.md)
 - [Operator guide](docs/operator-guide.md): configuration, storage, metrics,
   upgrades and troubleshooting.
 - [Management transport and TLS](docs/tls-setup.md): local, HTTPS and

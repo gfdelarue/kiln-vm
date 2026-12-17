@@ -82,7 +82,7 @@ var vmListCmd = &cobra.Command{
 				vm.IP,
 				formatCPU(vm.CPU),
 				fmt.Sprintf("%dMB", vm.MemoryMB),
-				fmt.Sprintf("%dMB", vm.DiskSizeMB),
+				vmDiskSize(vm),
 				string(vm.Power.Policy.Mode),
 			})
 		}
@@ -202,11 +202,17 @@ var vmGetCmd = &cobra.Command{
 			vm.IP,
 			formatCPU(vm.CPU),
 			fmt.Sprintf("%dMB", vm.MemoryMB),
-			fmt.Sprintf("%dMB", vm.DiskSizeMB),
+			vmDiskSize(vm),
 			string(vm.Power.Policy.Mode),
 			formatIdleTimeout(vm.Power.Policy.IdleTimeoutSeconds),
 			withDash(vm.Slice),
 		}})
+		if vm.AdoptedUUID != "" {
+			fmt.Printf("Libvirt domain %s (%s)\n", vm.AdoptedUUID, vm.GuestOS)
+			if vm.Error != "" {
+				fmt.Println(vm.Error)
+			}
+		}
 		if len(vm.Capabilities) > 0 {
 			fmt.Println()
 			printCapabilityConditions(vm.Capabilities)

@@ -2,7 +2,8 @@
 
 A kiln-vm VM is a named machine with its own root disk. The disk survives
 `kiln-vm stop`, `kiln-vm start` and `kiln-vmd` restarts. Linux profiles run on
-Firecracker. The `windows11` profile runs on libvirt and QEMU.
+Firecracker. The `windows11` profile runs on libvirt and QEMU. For existing
+Linux and Windows libvirt domains, see [Adoption](adoption.md).
 
 ## Profiles
 
@@ -178,11 +179,10 @@ must already be running, or the command fails with "does not wake on use".
 `--idle` applies to `on_demand` and `warm`, and defaults to 10 minutes.
 `kiln-vmd` checks for idle VMs every 30 seconds.
 
-When `kiln-vmd` stops, it stops every running Linux VM. Windows VMs run under
-libvirt and keep running. When `kiln-vmd` starts, it adopts the Windows VMs
-that are still running. It then starts the `always` and `warm` VMs, and every
-`manual` VM that was running when `kiln-vmd` stopped or crashed. A `manual` VM
-you stopped yourself stays stopped.
+When `kiln-vmd` stops, it shuts down Firecracker VMs. Libvirt guests keep
+running. On restart it checks their state, starts `always` and `warm` VMs
+and restores `manual` Firecracker VMs that were running when the daemon
+stopped or crashed. Adopted domains support `manual` and `always`.
 
 ## Stop, start and delete
 
@@ -196,6 +196,9 @@ kiln-vm delete dev
 in time, kiln-vm ends the VM process. `kiln-vm delete` removes the VM and its
 root disk. It keeps the cached profile image and any VM image the VM came
 from.
+
+For adopted domains, shutdown is graceful only. Use `kiln-vm release` to
+remove the registration. The daemon refuses `delete` for these guests.
 
 ## Restrict network access
 
@@ -289,7 +292,7 @@ more than one of them to the same Active Directory domain.
 `kiln-vm stop` asks the guest agent to shut Windows down and waits two minutes
 before it forces the VM off. The `isolated-web` policy is Linux-only.
 
-Windows VMs attach to a libvirt network named `kiln-vm` on `10.232.0.0/24`.
+VMs created with `windows11` attach to a libvirt network named `kiln-vm` on `10.232.0.0/24`.
 kiln-vmd creates it on first use. Change the range with
 `KILN_VM_LIBVIRT_CIDR`.
 

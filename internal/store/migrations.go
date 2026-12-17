@@ -23,6 +23,7 @@ CREATE TABLE machines (
 	name TEXT NOT NULL,
 	backend TEXT NOT NULL,
 	guest_os TEXT NOT NULL,
+	adopted_uuid TEXT UNIQUE,
 	libvirt_json TEXT NOT NULL DEFAULT '{}',
 	image_id TEXT NOT NULL,
 	network_policy TEXT NOT NULL DEFAULT '',
@@ -71,7 +72,7 @@ CREATE TABLE vms (
 	name TEXT NOT NULL UNIQUE,
 	profile TEXT NOT NULL,
 	machine_id TEXT NOT NULL UNIQUE REFERENCES machines(id) ON DELETE CASCADE,
-	image_id TEXT NOT NULL REFERENCES images(id),
+	image_id TEXT REFERENCES images(id) CHECK ((image_id IS NULL) = (profile = 'libvirt-adopted')),
 	vm_image TEXT NOT NULL DEFAULT '',
 	labels_json TEXT NOT NULL DEFAULT '{}',
 	disk_size_mb INTEGER NOT NULL,
@@ -128,7 +129,7 @@ func migrate(db *sql.DB) error {
 	}
 	switch {
 	case version == schemaVersion:
-		if _, err := db.Exec("SELECT machines.slice, maintenance_lease.expires_at FROM machines, maintenance_lease LIMIT 0"); err != nil {
+		if _, err := db.Exec("SELECT machines.slice, machines.adopted_uuid, maintenance_lease.expires_at FROM machines, maintenance_lease LIMIT 0"); err != nil {
 			return fmt.Errorf("incompatible pre-release database, keep this directory with its original build and select a new KILN_VM_DATA_DIR: %w", err)
 		}
 		return nil
