@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -52,7 +53,9 @@ func (h MaintenanceHandler) Release(w http.ResponseWriter, r *http.Request) {
 
 func (h MaintenanceHandler) Fence(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done, active, err := h.Service.Enter(r.Context(), r.Header.Get(maintenance.LeaseHeader))
+		active, err := h.Service.Run(r.Context(), r.Header.Get(maintenance.LeaseHeader), func(ctx context.Context) {
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
 		if errors.Is(err, maintenance.ErrActive) {
 			writeJSON(w, http.StatusLocked, models.MaintenanceFenceProblem{
 				Error: "maintenance_fence_active", Code: "maintenance_fence_active", LeaseID: active.ID, ExpiresAt: &active.ExpiresAt,
@@ -64,7 +67,5 @@ func (h MaintenanceHandler) Fence(next http.Handler) http.Handler {
 			writeError(w, http.StatusServiceUnavailable, "cannot verify maintenance status")
 			return
 		}
-		defer done()
-		next.ServeHTTP(w, r)
 	})
 }

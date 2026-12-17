@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,12 +13,49 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/gfdelarue/kiln-vm/internal/api"
 	"github.com/gfdelarue/kiln-vm/internal/auth"
 	"github.com/gfdelarue/kiln-vm/internal/execwire"
 	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/store"
 )
+
+func TestMaintenanceDrainsAsyncWorkAfterHTTPResponse(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := maintenance.NewService(db)
+	h := api.MaintenanceHandler{Service: s}
+	finish := make(chan struct{})
+	handler := h.Fence(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		maintenance.Go(r.Context(), func() { <-finish })
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "POST", "/", nil))
+	cancel()
+	if rec.Code != http.StatusAccepted {
+		close(finish)
+		t.Fatalf("start status %d", rec.Code)
+	}
+	req := models.AcquireMaintenanceLeaseRequest{Purpose: "restart"}
+	wait, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	_, err = s.Acquire(wait, "owner", req)
+	close(finish)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("maintenance while request work was active: %v", err)
+	}
+	drain, cancelDrain := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelDrain()
+	if _, err := s.Acquire(drain, "owner", req); err != nil {
+		t.Fatalf("maintenance after request work: %v", err)
+	}
+}
 
 func TestMaintenanceSurvivesRestartAndGuardsEveryMutation(t *testing.T) {
 	dir := t.TempDir()

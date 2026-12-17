@@ -220,7 +220,7 @@ func (m *Manager) StartNetworkReconciler(ctx context.Context, leases *maintenanc
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				leases.RunWhenAvailable(ctx, func() {
+				leases.RunWhenAvailable(ctx, func(ctx context.Context) {
 					if err := m.reconcilePublicNetworkCycle(ctx); err != nil {
 						if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 							return
@@ -502,8 +502,7 @@ func (m *Manager) Create(ctx context.Context, req *models.CreateMachineRequest) 
 		return nil, m.rollbackCreate(machine, machineDir, alloc, fmt.Errorf("inject guest name config: %w", err))
 	}
 
-	generation := m.beginBootGenerationLocked(machine.ID)
-	go m.startVM(machine, machineDir, alloc, generation)
+	m.launchBootLocked(ctx, machine, machineDir, alloc)
 
 	return machine, nil
 }
@@ -984,9 +983,7 @@ func (m *Manager) Start(ctx context.Context, id string) (*models.Machine, error)
 		return nil, fmt.Errorf("refresh guest name config: %w", err)
 	}
 
-	// Start the VM asynchronously
-	generation := m.beginBootGenerationLocked(machine.ID)
-	go m.startVM(machine, machineDir, alloc, generation)
+	m.launchBootLocked(ctx, machine, machineDir, alloc)
 
 	return machine, nil
 }
@@ -1296,7 +1293,11 @@ func (m *Manager) DialForward(ctx context.Context, id string, port int) (io.Read
 	return conn, nil
 }
 
-// startVM boots the Firecracker VM. Runs in a goroutine.
+func (m *Manager) launchBootLocked(ctx context.Context, machine *models.Machine, machineDir string, alloc *Allocation) {
+	generation := m.beginBootGenerationLocked(machine.ID)
+	maintenance.Go(ctx, func() { m.startVM(machine, machineDir, alloc, generation) })
+}
+
 func (m *Manager) startVM(machine *models.Machine, machineDir string, alloc *Allocation, generation uint64) {
 	if m.beforeAsyncBoot != nil {
 		m.beforeAsyncBoot(machine.ID)

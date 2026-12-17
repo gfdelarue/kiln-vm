@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -83,28 +84,54 @@ func (s *Service) Release(ctx context.Context, token string) error {
 	return nil
 }
 
-func (s *Service) Enter(ctx context.Context, token string) (func(), *models.MaintenanceLease, error) {
-	if err := s.gate.Acquire(ctx, 1); err != nil {
-		return nil, nil, fmt.Errorf("wait for maintenance: %w", err)
-	}
-	active, err := s.db.ActiveMaintenanceLease(ctx, s.now())
-	if err != nil {
-		s.gate.Release(1)
-		return nil, nil, fmt.Errorf("check maintenance: %w", err)
-	}
-	if active != nil && subtle.ConstantTimeCompare([]byte(active.TokenHash), []byte(auth.HashToken(token))) != 1 {
-		s.gate.Release(1)
-		return nil, active, ErrActive
-	}
-	return func() { s.gate.Release(1) }, nil, nil
+type mutationKey struct{}
+
+type mutation struct {
+	refs atomic.Int64
+	gate *semaphore.Weighted
 }
 
-func (s *Service) RunWhenAvailable(ctx context.Context, work func()) {
+func (m *mutation) done() {
+	if m.refs.Add(-1) == 0 {
+		m.gate.Release(1)
+	}
+}
+
+func Go(ctx context.Context, work func()) {
+	m, ok := ctx.Value(mutationKey{}).(*mutation)
+	if !ok {
+		go work()
+		return
+	}
+	m.refs.Add(1)
+	go func() {
+		defer m.done()
+		work()
+	}()
+}
+
+func (s *Service) Run(ctx context.Context, token string, work func(context.Context)) (*models.MaintenanceLease, error) {
+	if err := s.gate.Acquire(ctx, 1); err != nil {
+		return nil, fmt.Errorf("wait for maintenance: %w", err)
+	}
+	m := &mutation{gate: s.gate}
+	m.refs.Store(1)
+	defer m.done()
+	active, err := s.db.ActiveMaintenanceLease(ctx, s.now())
+	if err != nil {
+		return nil, fmt.Errorf("check maintenance: %w", err)
+	}
+	if active != nil && subtle.ConstantTimeCompare([]byte(active.TokenHash), []byte(auth.HashToken(token))) != 1 {
+		return active, ErrActive
+	}
+	work(context.WithValue(ctx, mutationKey{}, m))
+	return nil, nil
+}
+
+func (s *Service) RunWhenAvailable(ctx context.Context, work func(context.Context)) {
 	for ctx.Err() == nil {
-		done, _, err := s.Enter(ctx, "")
+		_, err := s.Run(ctx, "", work)
 		if err == nil {
-			defer done()
-			work()
 			return
 		}
 		if !errors.Is(err, ErrActive) && ctx.Err() == nil {

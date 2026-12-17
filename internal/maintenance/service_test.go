@@ -23,17 +23,16 @@ func testService(t *testing.T) *Service {
 
 func TestAcquireHonorsCancellationDuringMutation(t *testing.T) {
 	s := testService(t)
-	done, _, err := s.Enter(t.Context(), "")
+	req := models.AcquireMaintenanceLeaseRequest{Purpose: "restart"}
+	_, err := s.Run(t.Context(), "", func(ctx context.Context) {
+		wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		if _, err := s.Acquire(wait, "owner", req); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("acquire during mutation: %v", err)
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	req := models.AcquireMaintenanceLeaseRequest{Purpose: "restart"}
-	_, err = s.Acquire(ctx, "owner", req)
-	done()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("acquire during mutation: %v", err)
 	}
 	lease, err := s.Acquire(t.Context(), "owner", req)
 	if err != nil {
@@ -42,16 +41,15 @@ func TestAcquireHonorsCancellationDuringMutation(t *testing.T) {
 	if lease.ExpiresAt.Sub(lease.CreatedAt) != 2*time.Minute {
 		t.Fatal("incorrect default TTL")
 	}
-	done, _, err = s.Enter(t.Context(), lease.Token)
+	_, err = s.Run(t.Context(), lease.Token, func(ctx context.Context) {
+		wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		if err := s.Release(wait, lease.Token); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("release during holder mutation: %v", err)
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	ctx, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer stop()
-	err = s.Release(ctx, lease.Token)
-	done()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("release during holder mutation: %v", err)
 	}
 	if err := s.Release(t.Context(), lease.Token); err != nil {
 		t.Fatal(err)
@@ -69,10 +67,10 @@ func TestMaintenanceExpiryResumesBackgroundWork(t *testing.T) {
 	now = lease.ExpiresAt.Add(-time.Nanosecond)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	s.RunWhenAvailable(ctx, func() { t.Error("background mutation entered early") })
+	s.RunWhenAvailable(ctx, func(context.Context) { t.Error("background mutation entered early") })
 	now = lease.ExpiresAt
 	ran := false
-	s.RunWhenAvailable(t.Context(), func() { ran = true })
+	s.RunWhenAvailable(t.Context(), func(context.Context) { ran = true })
 	if !ran {
 		t.Fatal("background work did not resume")
 	}

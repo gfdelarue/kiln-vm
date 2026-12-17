@@ -1431,7 +1431,7 @@ func (s *Service) ReconcilePowerOnDaemonStart(ctx context.Context, leases *maint
 		return
 	}
 	for _, record := range records {
-		go leases.RunWhenAvailable(ctx, func() {
+		go leases.RunWhenAvailable(ctx, func(ctx context.Context) {
 			if _, err := s.Start(ctx, record.ID); err != nil {
 				slog.Error("power daemon-start VM failed", "vm", record.Name, "mode", record.Power.Policy.Mode, "error", err)
 			}
@@ -1474,7 +1474,7 @@ func (s *Service) reclaimIdleGuestCaches(ctx context.Context, leases *maintenanc
 		if ctx.Err() != nil {
 			return
 		}
-		leases.RunWhenAvailable(ctx, func() {
+		leases.RunWhenAvailable(ctx, func(ctx context.Context) {
 			execCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			outcome := s.machines.Execute(execCtx, record.MachineID, execution.Request{Command: guestCacheReclaimCommand})
 			cancel()
@@ -1493,7 +1493,7 @@ func (s *Service) runIdleStopLoop(ctx context.Context, leases *maintenance.Servi
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			leases.RunWhenAvailable(ctx, func() {
+			leases.RunWhenAvailable(ctx, func(ctx context.Context) {
 				if _, err := s.StopIdleVMs(ctx, time.Now().UTC()); err != nil {
 					slog.Error("idle-stop VM sweep failed", "error", err)
 				}
