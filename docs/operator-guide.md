@@ -252,8 +252,10 @@ lease is active.
 
 Reads remain available. Changes return 423 unless the caller supplies the
 lease token in `X-Kiln-Maintenance-Lease` along with its normal bearer token.
-Background changes, including automatic starts, wait for release or expiry.
-The lease survives a daemon restart. Send an authenticated
+The lease survives a daemon restart. Background work and automatic starts
+wait for release or expiry. An authorized change using the lease token
+runs pending startup recovery first. To keep the host untouched, use
+read-only requests until you release the lease. Send an authenticated
 `DELETE /admin/maintenance-lease` with the same header to release it. Keep
 the token out of command arguments and logs. If acquisition times out, a lease
 may still have been granted. Wait for expiry before retrying.

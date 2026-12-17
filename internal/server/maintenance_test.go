@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/gfdelarue/kiln-vm/internal/api"
 	"github.com/gfdelarue/kiln-vm/internal/auth"
+	"github.com/gfdelarue/kiln-vm/internal/config"
 	"github.com/gfdelarue/kiln-vm/internal/execwire"
 	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
@@ -170,5 +173,88 @@ func TestRejectedDuplexExecRespondsBeforeStdinCloses(t *testing.T) {
 		if err != nil || resp.StatusCode != code {
 			t.Fatalf("status %d, want %d: %v", resp.StatusCode, code, err)
 		}
+	}
+}
+
+func TestRestartDefersRecoveryUntilMaintenanceAllowsIt(t *testing.T) {
+	for _, action := range []string{"release", "holder", "shutdown"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			db, err := store.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			token, err := auth.NewService(db).CreateToken("test", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lease, err := maintenance.NewService(db).Acquire(t.Context(), token.ID, models.AcquireMaintenanceLeaseRequest{Purpose: "restart"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := &config.Config{ListenAddr: "127.0.0.1:0", DataDir: dir, ImageBuildDir: filepath.Join(dir, "build"), ProfileImageMode: "local"}
+			pending := filepath.Join(cfg.ImageBuildDir, "contexts", "pending")
+			if err := os.MkdirAll(pending, 0700); err != nil {
+				t.Fatal(err)
+			}
+			listeners, err := BindListeners(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listeners.Close()
+			srv, err := New(cfg, db, listeners)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Shutdown(context.Background())
+			request := func(method, path, header string, status int) {
+				t.Helper()
+				req := httptest.NewRequest(method, path, strings.NewReader(`{"name":"maintenance"}`))
+				req.Header.Set("Authorization", "Bearer "+token.PlainToken)
+				req.Header.Set(maintenance.LeaseHeader, header)
+				rec := httptest.NewRecorder()
+				srv.httpSrv.Handler.ServeHTTP(rec, req)
+				if rec.Code != status {
+					t.Fatalf("%s %s status %d, want %d", method, path, rec.Code, status)
+				}
+			}
+			request("GET", "/vms", "", 200)
+			request("POST", "/tokens", "", 423)
+			if _, err := os.Stat(pending); err != nil {
+				t.Fatalf("startup changed staging under lease: %v", err)
+			}
+			switch action {
+			case "shutdown":
+				if err := srv.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(pending); err != nil {
+					t.Fatalf("shutdown changed pending staging: %v", err)
+				}
+				return
+			case "holder":
+				request("POST", "/tokens", lease.Token, 201)
+			case "release":
+				request("DELETE", "/admin/maintenance-lease", lease.Token, 204)
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					if _, err := os.Stat(pending); errors.Is(err, os.ErrNotExist) {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			if _, err := os.Stat(pending); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("recovery did not run: %v", err)
+			}
+			if err := os.MkdirAll(pending, 0700); err != nil {
+				t.Fatal(err)
+			}
+			request("POST", "/tokens", lease.Token, 201)
+			if _, err := os.Stat(pending); err != nil {
+				t.Fatalf("recovery ran twice: %v", err)
+			}
+		})
 	}
 }

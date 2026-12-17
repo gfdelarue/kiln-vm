@@ -44,6 +44,7 @@ type Server struct {
 	requestBaseCtx context.Context
 	cancelRequests context.CancelFunc
 	shuttingDown   atomic.Bool
+	startupOnce    sync.Once
 	shutdownOnce   sync.Once
 	shutdownErr    error
 }
@@ -169,7 +170,6 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	imgService.SetBuildTimeout(cfg.ImageBuildTimeout)
 	imgService.SetBuildDir(cfg.ImageBuildDir)
 	imgService.SetMinBuildFreeMB(int64(cfg.ImageMinFreeMB))
-	imgService.CleanupStaging()
 	vmService := vmservice.NewService(db, imgService, mgr)
 	vmService.SetMaxDiskSizeMB(cfg.MaxVMDiskMB)
 	windowsProfileDir := cfg.WindowsProfileDir
@@ -203,18 +203,27 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	)
 	metricsService := metrics.NewService(cfg, mgr, vmService, diskService)
 
-	leases := maintenance.NewService(db)
-	mgr.RecoverRunning()
-	mgr.StartNetworkReconciler(requestBaseCtx, leases)
-	vmService.StartPowerManager(requestBaseCtx, leases)
-
-	registerRoutes(r, authService, leases, vmService, diskService, metricsService)
-
 	s, err := newManagementTransport(cfg, listeners, requestBaseCtx, cancelRequests, r)
 	if err != nil {
 		return nil, err
 	}
-	s.mgr = mgr
+	leases := maintenance.NewServiceWithRecovery(db, func() {
+		s.startupOnce.Do(func() {
+			imgService.CleanupStaging()
+			mgr.RecoverRunning()
+			s.mgr = mgr
+		})
+	})
+	registerRoutes(r, authService, leases, vmService, diskService, metricsService)
+	startManagers := func(context.Context) {
+		mgr.StartNetworkReconciler(requestBaseCtx, leases)
+		vmService.StartPowerManager(requestBaseCtx, leases)
+	}
+	if _, err := leases.Run(requestBaseCtx, "", startManagers); errors.Is(err, maintenance.ErrActive) {
+		go leases.RunWhenAvailable(requestBaseCtx, startManagers)
+	} else if err != nil {
+		return nil, fmt.Errorf("check maintenance before recovery: %w", err)
+	}
 	retainRequestContext = true
 
 	return s, nil
@@ -451,6 +460,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+		// Join recovery or prevent it from starting after cancellation.
+		s.startupOnce.Do(func() {})
 		if s.mgr != nil {
 			slog.Info("stopping all VMs")
 			s.mgr.StopAll()

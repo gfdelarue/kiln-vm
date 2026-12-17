@@ -28,13 +28,20 @@ var ErrActive = errors.New("maintenance lease active")
 var ErrInvalid = errors.New("invalid maintenance lease token")
 
 type Service struct {
-	db   *store.DB
-	gate *semaphore.Weighted
-	now  func() time.Time
+	db             *store.DB
+	gate           *semaphore.Weighted
+	now            func() time.Time
+	beforeMutation func()
 }
 
 func NewService(db *store.DB) *Service {
 	return &Service{db: db, gate: semaphore.NewWeighted(exclusive), now: time.Now}
+}
+
+func NewServiceWithRecovery(db *store.DB, beforeMutation func()) *Service {
+	s := NewService(db)
+	s.beforeMutation = beforeMutation
+	return s
 }
 
 func (s *Service) Acquire(ctx context.Context, owner string, req models.AcquireMaintenanceLeaseRequest) (*models.AcquireMaintenanceLeaseResponse, error) {
@@ -123,6 +130,9 @@ func (s *Service) Run(ctx context.Context, token string, work func(context.Conte
 	}
 	if active != nil && subtle.ConstantTimeCompare([]byte(active.TokenHash), []byte(auth.HashToken(token))) != 1 {
 		return active, ErrActive
+	}
+	if s.beforeMutation != nil {
+		s.beforeMutation()
 	}
 	work(context.WithValue(ctx, mutationKey{}, m))
 	return nil, nil
