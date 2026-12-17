@@ -1,15 +1,93 @@
 package machine
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
-const cgroupCPUPeriodMicros = 100000
+const (
+	cgroupCPUPeriodMicros = 100000
+	machineScopeTimeout   = 10 * time.Second
+)
+
+// systemd-run --scope execs Firecracker in place, preserving its PID.
+func firecrackerCommand(ctx context.Context, machine *models.Machine, unit, bin string, args ...string) *exec.Cmd {
+	if machine.Slice == "" {
+		return exec.CommandContext(ctx, bin, args...)
+	}
+	cpu := "--property=CPUWeight=100"
+	if machine.CPU.Kind != "weighted" {
+		millis := machine.CPU.Millis
+		if millis <= 0 {
+			millis = machine.VCPUs * 1000
+		}
+		cpu = fmt.Sprintf("--property=CPUQuota=%d.%d%%", millis/10, millis%10)
+	}
+	scope := []string{
+		"--scope",
+		"--quiet",
+		"--collect",
+		"--expand-environment=no",
+		"--slice=" + machine.Slice,
+		"--unit=" + unit,
+		cpu,
+		"--property=MemoryAccounting=yes",
+		"--property=IOAccounting=yes",
+		"--",
+		bin,
+	}
+	return exec.CommandContext(ctx, "systemd-run", append(scope, args...)...)
+}
+
+func waitForMachineScope(pid int, unit string) (string, error) {
+	deadline := time.Now().Add(machineScopeTimeout)
+	for {
+		path, err := processCgroup(pid)
+		if err == nil && filepath.Base(path) == unit {
+			return filepath.Join("/sys/fs/cgroup", path), nil
+		}
+		if processExited(pid) {
+			return "", fmt.Errorf("systemd-run exited before Firecracker entered %s", unit)
+		}
+		if err != nil {
+			return "", err
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("firecracker did not enter %s within %s", unit, machineScopeTimeout)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func processCgroup(pid int) (string, error) {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return "", fmt.Errorf("read process cgroup: %w", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("process %d has no cgroup v2 entry", pid)
+}
+
+func processExited(pid int) bool {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	fields := strings.Fields(string(data[bytes.LastIndexByte(data, ')')+1:]))
+	return len(fields) == 0 || fields[0] == "Z"
+}
 
 func configureMachineCPU(pid int, machine *models.Machine, poolCPUs int) (string, error) {
 	if pid <= 0 || machine == nil {
@@ -74,6 +152,9 @@ func configureMachineCPU(pid int, machine *models.Machine, poolCPUs int) (string
 
 func removeMachineCgroup(dir string) {
 	if dir == "" {
+		return
+	}
+	if strings.HasSuffix(dir, ".scope") {
 		return
 	}
 	_ = os.Remove(dir)

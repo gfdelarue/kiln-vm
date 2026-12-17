@@ -386,6 +386,19 @@ func writeTestFile(t *testing.T, root, rel, content string) {
 	}
 }
 
+func TestWeightedCPUMetricsUseGuestVCPUsWithoutAllocation(t *testing.T) {
+	s := &Service{cfg: &config.Config{MaxTotalVCPUs: 24, PooledCPUs: 18}}
+	m := models.Machine{State: models.MachineStateRunning, VCPUs: 24, CPU: models.CPUConfig{Kind: "weighted", Millis: 24000, VCPUs: 24}}
+	result := s.machineMetrics(time.Now(), m, machineSample{cpuUsageUsec: 1}, machineSample{cpuUsageUsec: 12000001}, 1)
+	if result.CPULimitMillis != 24000 || result.CPUPercent != 50 {
+		t.Fatalf("weighted metrics: %+v", result)
+	}
+	capacity := s.capacity([]models.Machine{m})
+	if capacity.AllocatedCPUMillis != 0 || capacity.AvailableCPUMillis != 6000 || capacity.PooledVMs != 0 {
+		t.Fatalf("capacity = %+v, want no CPU allocation and no pool membership", capacity)
+	}
+}
+
 func TestPooledCPUMetricsUsePoolCapacity(t *testing.T) {
 	s := &Service{cfg: &config.Config{PooledCPUs: 18}}
 	m := models.Machine{VCPUs: 18, CPU: models.CPUConfig{Kind: "pooled", Millis: 18000, VCPUs: 18}}

@@ -90,7 +90,7 @@ func (s *Service) resolveCreatePlan(req *models.CreateVMRequest) (*resolvedVMCre
 		cpu.Kind = "shared"
 	}
 	if cpu.VCPUs == 0 {
-		if cpu.Kind == "pooled" && cpu.Millis > 0 {
+		if (cpu.Kind == "pooled" || cpu.Kind == "weighted") && cpu.Millis > 0 {
 			cpu.VCPUs = (cpu.Millis + 999) / 1000
 		} else {
 			cpu.VCPUs = profile.DefaultVCPUs
@@ -110,11 +110,19 @@ func (s *Service) resolveCreatePlan(req *models.CreateVMRequest) (*resolvedVMCre
 		return nil, &apierr.ValidationError{Field: "network_policy", Message: err.Error(), Cause: err}
 	}
 
+	if err := models.ValidateSlice(req.Slice, profile.Backend, cpu.Kind); err != nil {
+		return nil, &apierr.ValidationError{Field: "slice", Message: err.Error(), Cause: err}
+	}
+	if cpu.Kind == "weighted" && (cpu.VCPUs < 1 || cpu.VCPUs > 32 || (cpu.Millis != 0 && cpu.Millis != cpu.VCPUs*1000)) {
+		return nil, &apierr.ValidationError{Field: "cpu", Message: "weighted CPU requires 1 to 32 whole guest vCPUs"}
+	}
+
 	plan := &models.VMCreatePlan{
 		Name:                name,
 		Profile:             profile.Name,
 		Labels:              normalizeLabels(req.Labels),
 		NetworkPolicy:       req.NetworkPolicy,
+		Slice:               req.Slice,
 		CPU:                 cpu,
 		MemoryMB:            memoryMB,
 		DiskSizeMB:          diskSizeMB,

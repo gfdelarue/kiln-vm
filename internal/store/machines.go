@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -8,12 +9,12 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
 
-const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at`
+const machineColumns = `id, name, backend, guest_os, libvirt_json, image_id, network_policy, slice, state, vcpus, cpu_kind, cpu_millis, memory_mb, vsock_cid, ip, gateway_ip, tap_device, network_cidr, network_index, guest_mac, netmask, error, diagnostics_json, created_at, updated_at, adopted_uuid`
 
 func (db *DB) CreateMachine(m *models.Machine) error {
 	_, err := db.Exec(`INSERT INTO machines (`+machineColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.Name, m.Backend, m.GuestOS, libvirtJSON(m.Libvirt), m.ImageID, m.NetworkPolicy, m.State, m.VCPUs, m.CPU.Kind, m.CPU.Millis, m.MemoryMB, m.VSockCID,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+		m.ID, m.Name, m.Backend, m.GuestOS, libvirtJSON(m.Libvirt), m.ImageID, m.NetworkPolicy, m.Slice, m.State, m.VCPUs, m.CPU.Kind, m.CPU.Millis, m.MemoryMB, m.VSockCID,
 		m.IP, m.GatewayIP, m.TAPDevice, m.NetworkCIDR, m.NetworkIndex, m.GuestMAC, m.Netmask, m.Error, diagnosticsJSON(m.Diagnostics), m.CreatedAt, m.UpdatedAt,
 	)
 	if err != nil {
@@ -54,10 +55,12 @@ func (db *DB) ListMachines() ([]models.Machine, error) {
 func scanMachine(row scanner) (*models.Machine, error) {
 	m := &models.Machine{}
 	var diagnostics, libvirtSpec string
-	if err := row.Scan(&m.ID, &m.Name, &m.Backend, &m.GuestOS, &libvirtSpec, &m.ImageID, &m.NetworkPolicy, &m.State, &m.VCPUs, &m.CPU.Kind, &m.CPU.Millis, &m.MemoryMB, &m.VSockCID,
-		&m.IP, &m.GatewayIP, &m.TAPDevice, &m.NetworkCIDR, &m.NetworkIndex, &m.GuestMAC, &m.Netmask, &m.Error, &diagnostics, &m.CreatedAt, &m.UpdatedAt); err != nil {
+	var adoptedUUID sql.NullString
+	if err := row.Scan(&m.ID, &m.Name, &m.Backend, &m.GuestOS, &libvirtSpec, &m.ImageID, &m.NetworkPolicy, &m.Slice, &m.State, &m.VCPUs, &m.CPU.Kind, &m.CPU.Millis, &m.MemoryMB, &m.VSockCID,
+		&m.IP, &m.GatewayIP, &m.TAPDevice, &m.NetworkCIDR, &m.NetworkIndex, &m.GuestMAC, &m.Netmask, &m.Error, &diagnostics, &m.CreatedAt, &m.UpdatedAt, &adoptedUUID); err != nil {
 		return nil, fmt.Errorf("scan machine: %w", err)
 	}
+	m.AdoptedUUID = adoptedUUID.String
 	m.CPU.VCPUs = m.VCPUs
 	if libvirtSpec != "" && libvirtSpec != "{}" {
 		m.Libvirt = &models.LibvirtDomainSpec{}
@@ -177,6 +180,32 @@ func (db *DB) UpdateMachineMemory(id string, memoryMB int) error {
 	_, err := db.Exec(`UPDATE machines SET memory_mb = ?, updated_at = ? WHERE id = ?`, memoryMB, time.Now().UTC(), id)
 	if err != nil {
 		return fmt.Errorf("update machine memory: %w", err)
+	}
+	return nil
+}
+
+func (db *DB) UpdateMachineSlice(id, slice string) error {
+	_, err := db.Exec(`
+		UPDATE machines SET slice = ?, updated_at = ? WHERE id = ?`,
+		slice, time.Now().UTC(), id,
+	)
+	if err != nil {
+		return fmt.Errorf("update machine slice: %w", err)
+	}
+	return nil
+}
+
+func (db *DB) UpdateMachineCPU(id string, cpu models.CPUConfig) error {
+	result, err := db.Exec(`UPDATE machines SET vcpus=?,cpu_millis=?,updated_at=? WHERE id=? AND state='stopped'`, cpu.VCPUs, cpu.Millis, time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("update machine CPU: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check CPU update: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("machine %s is no longer stopped", id)
 	}
 	return nil
 }

@@ -15,6 +15,9 @@ const (
 )
 
 func (s *Service) ensureProfileAccessOperation(record *models.VMRecord, operation string) error {
+	if record.Profile == models.AdoptedProfile {
+		return adoptedAccessError()
+	}
 	profile, err := getProfile(record.Profile)
 	if err != nil {
 		return err

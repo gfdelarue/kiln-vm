@@ -1,6 +1,8 @@
 package store
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +89,7 @@ func TestMachineCreate(t *testing.T) {
 	m := &models.Machine{
 		ID:        "m-1",
 		Name:      "test-vm",
+		Slice:     "ci.slice",
 		ImageID:   "img-1",
 		State:     models.MachineStateCreating,
 		VCPUs:     2,
@@ -102,6 +105,16 @@ func TestMachineCreate(t *testing.T) {
 	got, err := db.GetMachine("m-1")
 	if err != nil {
 		t.Fatalf("GetMachine: %v", err)
+	}
+	if got.Slice != "ci.slice" {
+		t.Fatalf("slice = %q, want ci.slice", got.Slice)
+	}
+	if err := db.UpdateMachineSlice(m.ID, "ci-linux.slice"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := db.ListMachines()
+	if err != nil || len(listed) != 1 || listed[0].Slice != "ci-linux.slice" {
+		t.Fatalf("ListMachines after slice update = %+v, %v", listed, err)
 	}
 	if got.Name != "test-vm" {
 		t.Errorf("Name = %q, want %q", got.Name, "test-vm")
@@ -1264,5 +1277,66 @@ func TestTokenWithExpiry(t *testing.T) {
 	}
 	if got.ExpiresAt == nil {
 		t.Fatal("expected ExpiresAt to be set")
+	}
+}
+
+func TestUpdateMachineCPURequiresStoppedMachine(t *testing.T) {
+	db := openTestDB(t)
+	guest := &models.Machine{ID: "cpu", Name: "ci", ImageID: "image", Backend: "firecracker", GuestOS: "linux", State: models.MachineStateRunning, Slice: "ci.slice", VCPUs: 24, CPU: models.CPUConfig{VCPUs: 24, Kind: "weighted", Millis: 24000}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := db.CreateMachine(guest); err != nil {
+		t.Fatal(err)
+	}
+	cpu := models.CPUConfig{VCPUs: 14, Millis: 14000, Kind: "weighted"}
+	if err := db.UpdateMachineCPU(guest.ID, cpu); err == nil {
+		t.Fatal("resized a running VM")
+	}
+	if err := db.UpdateMachineState(guest.ID, models.MachineStateStopped, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateMachineCPU(guest.ID, cpu); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetMachine(guest.ID)
+	if err != nil || got.CPU != cpu || got.VCPUs != 14 || got.Slice != "ci.slice" || got.State != models.MachineStateStopped {
+		t.Fatalf("stored CPU = %+v, %v", got, err)
+	}
+}
+
+func TestSQLiteConnectionSettingsPersistAcrossReconnect(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kiln ?#data")
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxIdleConns(0)
+	for name, want := range map[string]string{"journal_mode": "wal", "busy_timeout": "5000", "foreign_keys": "1"} {
+		var got string
+		if err := db.QueryRow("PRAGMA " + name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %s, want %s: %v", name, got, want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kiln-vm.db")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRejectsIncompletePreReleaseSchema(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DROP TABLE maintenance_lease"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := Open(dir); err == nil {
+		reopened.Close()
+		t.Fatal("accepted incomplete schema")
+	} else if !strings.Contains(err.Error(), "KILN_VM_DATA_DIR") {
+		t.Fatal(err)
 	}
 }

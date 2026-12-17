@@ -68,6 +68,7 @@ try {
   for (const [name, target, envName] of [
     ["kiln-vm", "./cmd/kiln-vm", ""],
     ["kiln-vmd", "./cmd/kiln-vmd", ""],
+    ["kiln-vm-import", "./cmd/kiln-vm-import", ""],
     ["kiln-vm-agent", "./cmd/kiln-vm-agent", "KILN_VM_AGENT_BIN"],
   ]) {
     if (!envName || !process.env[envName]) {
@@ -79,6 +80,7 @@ try {
   }
 
   installFile(path.join(buildDir, "kiln-vm"), path.join(root, "usr", "bin", "kiln-vm"), 0o755);
+  installFile(path.join(buildDir, "kiln-vm-import"), path.join(root, "usr", "bin", "kiln-vm-import"), 0o755);
   installFile(path.join(buildDir, "kiln-vmd"), path.join(root, "usr", "bin", "kiln-vmd"), 0o755);
   installFile(resolvePackagedBinary("KILN_VM_AGENT_BIN", path.join(buildDir, "kiln-vm-agent")), path.join(root, "usr", "lib", "kiln-vm", "kiln-vm-agent"), 0o755);
   installFile(resolveFirecracker(), path.join(root, "usr", "bin", "firecracker"), 0o755);

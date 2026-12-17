@@ -24,6 +24,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/disk"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/machine"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/metrics"
 	mw "github.com/gfdelarue/kiln-vm/internal/middleware"
 	"github.com/gfdelarue/kiln-vm/internal/store"
@@ -43,6 +44,7 @@ type Server struct {
 	requestBaseCtx context.Context
 	cancelRequests context.CancelFunc
 	shuttingDown   atomic.Bool
+	startupOnce    sync.Once
 	shutdownOnce   sync.Once
 	shutdownErr    error
 }
@@ -157,13 +159,17 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	r.Use(mw.TimeoutExceptStreaming(60 * time.Second))
 
 	authService := auth.NewService(db)
+	if err := authService.Bootstrap(func(token string) error {
+		return writeBootstrapTokenFile(cfg.BootstrapTokenFile, token)
+	}); err != nil {
+		return nil, fmt.Errorf("bootstrap auth: %w", err)
+	}
 	mgr := machine.NewManager(cfg, db)
 
 	imgService := image.NewService(db, cfg.DataDir, cfg.AgentBinPath)
 	imgService.SetBuildTimeout(cfg.ImageBuildTimeout)
 	imgService.SetBuildDir(cfg.ImageBuildDir)
 	imgService.SetMinBuildFreeMB(int64(cfg.ImageMinFreeMB))
-	imgService.CleanupStaging()
 	vmService := vmservice.NewService(db, imgService, mgr)
 	vmService.SetMaxDiskSizeMB(cfg.MaxVMDiskMB)
 	windowsProfileDir := cfg.WindowsProfileDir
@@ -197,28 +203,27 @@ func New(cfg *config.Config, db *store.DB, listeners *BoundListeners) (*Server, 
 	)
 	metricsService := metrics.NewService(cfg, mgr, vmService, diskService)
 
-	mgr.RecoverRunning()
-	mgr.StartNetworkReconciler(requestBaseCtx)
-	vmService.StartPowerManager(requestBaseCtx)
-
-	token, err := authService.Bootstrap()
-	if err != nil {
-		slog.Error("failed to bootstrap auth", "error", err)
-	} else if token != "" {
-		if err := writeBootstrapTokenFile(cfg.BootstrapTokenFile, token); err != nil {
-			slog.Error("failed to write bootstrap token file; logging the token instead", "path", cfg.BootstrapTokenFile, "error", err, "token", token)
-		} else {
-			slog.Info("wrote bootstrap token", "path", cfg.BootstrapTokenFile)
-		}
-	}
-
-	registerRoutes(r, authService, vmService, diskService, metricsService)
-
 	s, err := newManagementTransport(cfg, listeners, requestBaseCtx, cancelRequests, r)
 	if err != nil {
 		return nil, err
 	}
-	s.mgr = mgr
+	leases := maintenance.NewServiceWithRecovery(db, func() {
+		s.startupOnce.Do(func() {
+			imgService.CleanupStaging()
+			mgr.RecoverRunning()
+			s.mgr = mgr
+		})
+	})
+	registerRoutes(r, authService, leases, vmService, diskService, metricsService)
+	startManagers := func(context.Context) {
+		mgr.StartNetworkReconciler(requestBaseCtx, leases)
+		vmService.StartPowerManager(requestBaseCtx, leases)
+	}
+	if _, err := leases.Run(requestBaseCtx, "", startManagers); errors.Is(err, maintenance.ErrActive) {
+		go leases.RunWhenAvailable(requestBaseCtx, startManagers)
+	} else if err != nil {
+		return nil, fmt.Errorf("check maintenance before recovery: %w", err)
+	}
 	retainRequestContext = true
 
 	return s, nil
@@ -282,13 +287,25 @@ func uint64FromConfigMB(value int64) uint64 {
 
 func writeBootstrapTokenFile(path string, token string) error {
 	if strings.TrimSpace(path) == "" {
-		return nil
+		return fmt.Errorf("bootstrap token file path is required")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create bootstrap token directory: %w", err)
 	}
-	if err := os.WriteFile(path, []byte(token+"\n"), 0600); err != nil {
-		return fmt.Errorf("write bootstrap token: %w", err)
+	f, err := os.CreateTemp(filepath.Dir(path), ".bootstrap-*")
+	if err != nil {
+		return fmt.Errorf("create private bootstrap file: %w", err)
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(token + "\n"); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write bootstrap file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close bootstrap file: %w", err)
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return fmt.Errorf("publish bootstrap file: %w", err)
 	}
 	return nil
 }
@@ -443,6 +460,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+		// Join recovery or prevent it from starting after cancellation.
+		s.startupOnce.Do(func() {})
 		if s.mgr != nil {
 			slog.Info("stopping all VMs")
 			s.mgr.StopAll()

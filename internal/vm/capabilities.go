@@ -126,6 +126,9 @@ func pendingCapabilityCondition(capability, detail string) models.VMCapabilityCo
 }
 
 func (s *Service) declaredCapabilityConditions(record *models.VMRecord) ([]models.VMCapabilityCondition, error) {
+	if record.Profile == models.AdoptedProfile {
+		return nil, nil
+	}
 	profile, err := getProfile(record.Profile)
 	if err != nil {
 		return nil, err
@@ -160,6 +163,9 @@ func (s *Service) VerifyCapabilities(ctx context.Context, ref string, req *model
 	record, err := s.getRecord(ref)
 	if err != nil {
 		return nil, err
+	}
+	if record.Profile == models.AdoptedProfile {
+		return nil, adoptedAccessError()
 	}
 	if err := s.waitProfileReady(ctx, record); err != nil {
 		return nil, err

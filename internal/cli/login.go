@@ -58,7 +58,7 @@ func newLoginCommand() *cobra.Command {
 			// An explicit environment revocation participates in the runtime
 			// merge even when the saved URL did not change. Environment consent
 			// can never grant durable consent, but false must still revoke it.
-			if value, ok := os.LookupEnv("KILN_VM_ALLOW_INSECURE_HTTP"); ok && value == "false" {
+			if value, ok := os.LookupEnv(clientEnv("ALLOW_INSECURE_HTTP")); ok && value == "false" {
 				cfg.AllowInsecureHTTP = false
 			}
 			if allowFlagSet {

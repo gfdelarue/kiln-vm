@@ -263,3 +263,16 @@ func decodeJSONLimit(r *http.Request, v any, limit int64) error {
 	}
 	return nil
 }
+
+func decodeJSONStrict(r *http.Request, v any) error {
+	defer r.Body.Close()
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(v); err != nil {
+		return fmt.Errorf("decode request: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("expected a single JSON value")
+	}
+	return nil
+}

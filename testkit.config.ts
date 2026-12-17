@@ -6,6 +6,7 @@ const focusedPackages = [
   "./internal/config",
   "./internal/store",
   "./internal/middleware",
+  "./internal/maintenance",
   "./internal/machine",
   "./internal/guestagent",
   "./cmd/kiln-vm-agent",
@@ -39,6 +40,7 @@ const pureSystemContracts = [
 const racePackages = [
   "./internal/store",
   "./internal/middleware",
+  "./internal/maintenance",
   "./internal/machine",
   "./internal/guestagent",
   "./cmd/kiln-vm-agent",
@@ -68,6 +70,7 @@ export default defineConfig({
         "internal/limits/**",
         "internal/metrics/**",
         "internal/middleware/**",
+        "internal/maintenance/**",
         "internal/models/**",
         "internal/naming/**",
         "internal/refid/**",

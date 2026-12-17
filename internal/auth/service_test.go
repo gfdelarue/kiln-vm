@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +26,8 @@ func TestBootstrapCreatesTokenWhenNoneExist(t *testing.T) {
 	db := openTestDB(t)
 	svc := NewService(db)
 
-	token, err := svc.Bootstrap()
+	var token string
+	err := svc.Bootstrap(func(value string) error { token = value; return nil })
 	if err != nil {
 		t.Fatalf("Bootstrap: %v", err)
 	}
@@ -34,7 +37,7 @@ func TestBootstrapCreatesTokenWhenNoneExist(t *testing.T) {
 	}
 
 	if !strings.HasPrefix(token, "kiln_vm_") {
-		t.Errorf("bootstrap token %q does not start with 'kiln_vm_'", token)
+		t.Error("bootstrap token has the wrong prefix")
 	}
 
 	// Verify token count is now 1
@@ -63,13 +66,14 @@ func TestBootstrapReturnsEmptyWhenTokensExist(t *testing.T) {
 		t.Fatalf("CreateToken: %v", err)
 	}
 
-	token, err := svc.Bootstrap()
+	var token string
+	err := svc.Bootstrap(func(value string) error { token = value; return nil })
 	if err != nil {
 		t.Fatalf("Bootstrap: %v", err)
 	}
 
 	if token != "" {
-		t.Errorf("expected empty string when tokens exist, got %q", token)
+		t.Error("replaced the bootstrap token")
 	}
 }
 
@@ -159,5 +163,23 @@ func TestCreateTokenWithoutExpiry(t *testing.T) {
 	}
 	if resp.ExpiresAt != nil {
 		t.Error("ExpiresAt should be nil for token without expiry")
+	}
+}
+
+func TestBootstrapCanRetryAfterSaveFailure(t *testing.T) {
+	db := openTestDB(t)
+	svc := NewService(db)
+	if err := svc.Bootstrap(func(string) error { return os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("save failure: %v", err)
+	}
+	if n, err := db.TokenCount(); err != nil || n != 0 {
+		t.Fatalf("token count %d: %v", n, err)
+	}
+	var saved string
+	if err := svc.Bootstrap(func(value string) error { saved = value; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Validate(saved); err != nil {
+		t.Fatal(err)
 	}
 }

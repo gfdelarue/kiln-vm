@@ -40,7 +40,7 @@ func newClient(baseURL, token string, allowInsecureHTTP bool) (*Client, error) {
 }
 
 func clientTimeout() time.Duration {
-	if value := os.Getenv("KILN_VM_HTTP_TIMEOUT"); value != "" {
+	if value := os.Getenv(clientEnv("HTTP_TIMEOUT")); value != "" {
 		if d, err := time.ParseDuration(value); err == nil {
 			return d
 		}

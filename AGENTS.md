@@ -7,8 +7,8 @@ over vsock.
 
 ## Layout
 
-- `cmd/`: the four binaries, `kiln-vmd`, `kiln-vm`, `kiln-vm-agent` and
-  `kiln-vm-profile-artifact`.
+- `cmd/`: the five binaries, `kiln-vmd`, `kiln-vm`, `kiln-vm-agent` and
+  `kiln-vm-profile-artifact` plus the offline `kiln-vm-import` tool.
 - `internal/server`, `internal/api`: HTTP routes and handlers.
 - `internal/vm`: VM records, profiles, power policies and profile images.
 - `internal/machine`: the Firecracker and libvirt backends, TAP networking,
@@ -23,9 +23,10 @@ over vsock.
 
 ## Keep the scope
 
-kiln-vm manages persistent VMs on one host. Linux guests run on Firecracker.
-libvirt and QEMU are only for Windows guests. New features should fit that
-scope; propose anything larger in an issue first.
+kiln-vm manages persistent VMs on one host. Create Linux guests on Firecracker
+and Windows guests on libvirt and QEMU. Existing Linux and Windows libvirt
+domains can opt into power management by UUID. Leave their definitions,
+storage and networks with libvirt. Propose anything larger in an issue first.
 
 ## Test
 

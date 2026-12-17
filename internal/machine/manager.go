@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/guestagent"
 	"github.com/gfdelarue/kiln-vm/internal/hostfs"
 	imagepkg "github.com/gfdelarue/kiln-vm/internal/image"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/refid"
 )
@@ -119,6 +121,7 @@ func NewManager(cfg *config.Config, db MachineStore) *Manager {
 			MaxRunningVMs:    cfg.MaxRunningVMs,
 			MaxTotalVCPUs:    cfg.MaxTotalVCPUs,
 			PooledCPUs:       cfg.PooledCPUs,
+			HostCPUs:         runtime.NumCPU(),
 			MaxTotalMemoryMB: cfg.MaxTotalMemoryMB,
 		},
 		bootGenerations: make(map[string]uint64),
@@ -205,7 +208,7 @@ func (m *Manager) RuntimeSnapshot(id string) RuntimeSnapshot {
 	return snapshot
 }
 
-func (m *Manager) StartNetworkReconciler(ctx context.Context) {
+func (m *Manager) StartNetworkReconciler(ctx context.Context, leases *maintenance.Service) {
 	if _, ok := m.network.(publicNetworkReconciler); !ok {
 		return
 	}
@@ -217,12 +220,14 @@ func (m *Manager) StartNetworkReconciler(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := m.reconcilePublicNetworkCycle(ctx); err != nil {
-					if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-						return
+				leases.RunWhenAvailable(ctx, func(ctx context.Context) {
+					if err := m.reconcilePublicNetworkCycle(ctx); err != nil {
+						if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+							return
+						}
+						slog.Error("failed to reconcile public network artifacts", "error", err)
 					}
-					slog.Error("failed to reconcile public network artifacts", "error", err)
-				}
+				})
 			}
 		}
 	}()
@@ -319,6 +324,9 @@ func validateCreateRequest(req *models.CreateMachineRequest) error {
 	if err := normalizeCreateRequestCPU(req); err != nil {
 		return err
 	}
+	if err := models.ValidateSlice(req.Slice, req.Backend, req.CPU.Kind); err != nil {
+		return &apierr.ValidationError{Field: "slice", Message: err.Error(), Cause: err}
+	}
 	if req.MemoryMB <= 0 {
 		req.MemoryMB = 512
 	}
@@ -341,8 +349,8 @@ func normalizeCreateRequestCPU(req *models.CreateMachineRequest) error {
 	if cpu.Kind == "" {
 		cpu.Kind = "shared"
 	}
-	if cpu.Kind != "shared" && cpu.Kind != "pooled" && cpu.Kind != "dedicated" {
-		return &apierr.ValidationError{Field: "cpu.kind", Message: `must be "shared", "pooled" or "dedicated"`}
+	if cpu.Kind != "shared" && cpu.Kind != "pooled" && cpu.Kind != "weighted" && cpu.Kind != "dedicated" {
+		return &apierr.ValidationError{Field: "cpu.kind", Message: `must be "shared", "pooled", "weighted" or "dedicated"`}
 	}
 	if cpu.Kind == "pooled" && req.Backend != "" && req.Backend != "firecracker" {
 		return &apierr.ValidationError{Field: "cpu.kind", Message: "pooled CPU requires the firecracker backend"}
@@ -371,8 +379,8 @@ func normalizeCreateRequestCPU(req *models.CreateMachineRequest) error {
 	if cpu.VCPUs == 0 {
 		cpu.VCPUs = ceilDiv(cpu.Millis, 1000)
 	}
-	if cpu.Kind == "pooled" && (cpu.Millis%1000 != 0 || cpu.VCPUs != cpu.Millis/1000) {
-		return &apierr.ValidationError{Field: "cpu", Message: "pooled CPU must declare a whole number of guest vCPUs"}
+	if (cpu.Kind == "pooled" || cpu.Kind == "weighted") && (cpu.Millis%1000 != 0 || cpu.VCPUs != cpu.Millis/1000) {
+		return &apierr.ValidationError{Field: "cpu", Message: cpu.Kind + " CPU must declare a whole number of guest vCPUs"}
 	}
 	req.VCPUs = cpu.VCPUs
 	return nil
@@ -386,6 +394,16 @@ func (m *Manager) checkResourceAdmission(excludeID string, req *models.CreateMac
 	machines, err := m.db.ListMachines()
 	if err != nil {
 		return fmt.Errorf("list machines for resource admission: %w", err)
+	}
+	for i := range machines {
+		if machines[i].ID == excludeID || machines[i].AdoptedUUID == "" {
+			continue
+		}
+		m.refreshAdopted(&machines[i])
+		if machines[i].State == models.MachineStateError {
+			// Reserve the last known allocation while libvirt cannot confirm a shutdown.
+			machines[i].State = models.MachineStateRunning
+		}
 	}
 	machines = m.reconcileExitedStoppingMachines(machines)
 	return checkResourceAdmission(machines, excludeID, req, m.limits)
@@ -446,6 +464,7 @@ func (m *Manager) Create(ctx context.Context, req *models.CreateMachineRequest) 
 		GuestOS:       req.GuestOS,
 		ImageID:       imageID,
 		NetworkPolicy: req.NetworkPolicy,
+		Slice:         req.Slice,
 		State:         models.MachineStateCreating,
 		VCPUs:         req.VCPUs,
 		CPU:           *req.CPU,
@@ -493,8 +512,7 @@ func (m *Manager) Create(ctx context.Context, req *models.CreateMachineRequest) 
 		return nil, m.rollbackCreate(machine, machineDir, alloc, fmt.Errorf("inject guest name config: %w", err))
 	}
 
-	generation := m.beginBootGenerationLocked(machine.ID)
-	go m.startVM(machine, machineDir, alloc, generation)
+	m.launchBootLocked(ctx, machine, machineDir, alloc)
 
 	return machine, nil
 }
@@ -842,13 +860,21 @@ func shouldCleanupRuntimeOnExit(state models.MachineState) bool {
 }
 
 func (m *Manager) Get(id string) (*models.Machine, error) {
-	return m.getMachine(id)
+	guest, err := m.getMachine(id)
+	if err != nil {
+		return nil, err
+	}
+	m.refreshAdopted(guest)
+	return guest, nil
 }
 
 func (m *Manager) List() ([]models.Machine, error) {
 	machines, err := m.db.ListMachines()
 	if err != nil {
 		return nil, fmt.Errorf("list machines: %w", err)
+	}
+	for i := range machines {
+		m.refreshAdopted(&machines[i])
 	}
 	return machines, nil
 }
@@ -860,6 +886,9 @@ func (m *Manager) Stop(id string) error {
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return err
+	}
+	if machine.AdoptedUUID != "" {
+		return m.stopAdopted(machine)
 	}
 	canonicalID := machine.ID
 
@@ -908,6 +937,12 @@ func (m *Manager) Start(ctx context.Context, id string) (*models.Machine, error)
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return nil, err
+	}
+	if machine.AdoptedUUID != "" {
+		return m.startAdopted(ctx, machine)
+	}
+	if machine.State == models.MachineStateRunning || machine.State == models.MachineStateCreating {
+		return machine, nil
 	}
 	canonicalID := machine.ID
 
@@ -972,9 +1007,7 @@ func (m *Manager) Start(ctx context.Context, id string) (*models.Machine, error)
 		return nil, fmt.Errorf("refresh guest name config: %w", err)
 	}
 
-	// Start the VM asynchronously
-	generation := m.beginBootGenerationLocked(machine.ID)
-	go m.startVM(machine, machineDir, alloc, generation)
+	m.launchBootLocked(ctx, machine, machineDir, alloc)
 
 	return machine, nil
 }
@@ -1104,6 +1137,9 @@ func (m *Manager) Delete(id string) error {
 	machine, err := m.getMachine(id)
 	if err != nil {
 		return err
+	}
+	if machine.AdoptedUUID != "" {
+		return fmt.Errorf("use release for adopted VMs: %w", apierr.ErrConflict)
 	}
 	canonicalID := machine.ID
 	if isLibvirtMachine(machine) {
@@ -1284,7 +1320,11 @@ func (m *Manager) DialForward(ctx context.Context, id string, port int) (io.Read
 	return conn, nil
 }
 
-// startVM boots the Firecracker VM. Runs in a goroutine.
+func (m *Manager) launchBootLocked(ctx context.Context, machine *models.Machine, machineDir string, alloc *Allocation) {
+	generation := m.beginBootGenerationLocked(machine.ID)
+	maintenance.Go(ctx, func() { m.startVM(machine, machineDir, alloc, generation) })
+}
+
 func (m *Manager) startVM(machine *models.Machine, machineDir string, alloc *Allocation, generation uint64) {
 	if m.beforeAsyncBoot != nil {
 		m.beforeAsyncBoot(machine.ID)
@@ -1404,6 +1444,16 @@ func (m *Manager) RecoverRunning() {
 	}
 
 	for _, machine := range machines {
+		if machine.AdoptedUUID != "" {
+			m.refreshAdopted(&machine)
+			if err := m.db.UpdateMachineState(machine.ID, machine.State, machine.Error); err != nil {
+				slog.Warn("adopted VM recovery failed", "machine", machine.ID, "error", err)
+			}
+			if machine.State == models.MachineStateRunning {
+				m.runStartHooks(machine.ID)
+			}
+			continue
+		}
 		if isLibvirtMachine(&machine) {
 			state, err := libvirtDomainState(context.Background(), m.cfg.LibvirtConnectURI, libvirtDomainName(&machine))
 			if err == nil && state == "running" {
@@ -1574,4 +1624,21 @@ func copyFile(ctx context.Context, src, dst string) error {
 		return fmt.Errorf("copy sparse file: %w", err)
 	}
 	return nil
+}
+
+func (m *Manager) SetSlice(id, slice string) (*models.Machine, error) {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+
+	machine, err := m.getMachine(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := models.ValidateSlice(slice, machine.Backend, machine.CPU.Kind); err != nil {
+		return nil, &apierr.ValidationError{Field: "slice", Message: err.Error(), Cause: err}
+	}
+	if err := m.db.UpdateMachineSlice(machine.ID, slice); err != nil {
+		return nil, fmt.Errorf("update machine slice: %w", err)
+	}
+	return m.getMachine(machine.ID)
 }

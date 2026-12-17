@@ -11,6 +11,7 @@ type ResourceLimits struct {
 	MaxRunningVMs    int
 	MaxTotalVCPUs    int
 	PooledCPUs       int
+	HostCPUs         int
 	MaxTotalMemoryMB int
 }
 
@@ -41,7 +42,7 @@ func machineConsumesResources(state models.MachineState) bool {
 		state == models.MachineStateStopping
 }
 
-func checkResourceAdmission(existing []models.Machine, excludeID string, req *models.CreateMachineRequest, limits ResourceLimits) error {
+func checkCPULimits(req *models.CreateMachineRequest, limits ResourceLimits) error {
 	if req.CPU != nil && req.CPU.Kind == "pooled" {
 		if limits.PooledCPUs <= 0 {
 			return &apierr.ValidationError{Field: "cpu.kind", Message: "pooled CPU is not configured on this host"}
@@ -49,6 +50,16 @@ func checkResourceAdmission(existing []models.Machine, excludeID string, req *mo
 		if req.VCPUs > limits.PooledCPUs {
 			return &apierr.ValidationError{Field: "cpu.vcpus", Message: "guest vCPUs exceed the configured pool"}
 		}
+	}
+	if req.CPU != nil && req.CPU.Kind == "weighted" && req.VCPUs > limits.HostCPUs {
+		return &apierr.ValidationError{Field: "cpu.vcpus", Message: fmt.Sprintf("weighted CPU allows at most the host's %d CPUs", limits.HostCPUs)}
+	}
+	return nil
+}
+
+func checkResourceAdmission(existing []models.Machine, excludeID string, req *models.CreateMachineRequest, limits ResourceLimits) error {
+	if err := checkCPULimits(req, limits); err != nil {
+		return err
 	}
 	usage := activeResourceUsage(existing, excludeID)
 	nextRunning := usage.RunningVMs + 1
@@ -67,8 +78,12 @@ func checkResourceAdmission(existing []models.Machine, excludeID string, req *mo
 	return nil
 }
 
+func borrowsIdleCPU(kind string) bool {
+	return kind == "pooled" || kind == "weighted"
+}
+
 func machineCPUMillis(machine models.Machine) int {
-	if machine.CPU.Kind == "pooled" {
+	if borrowsIdleCPU(machine.CPU.Kind) {
 		return 0
 	}
 	if machine.CPU.Millis > 0 {
@@ -78,7 +93,7 @@ func machineCPUMillis(machine models.Machine) int {
 }
 
 func requestCPUMillis(req *models.CreateMachineRequest) int {
-	if req.CPU != nil && req.CPU.Kind == "pooled" {
+	if req.CPU != nil && borrowsIdleCPU(req.CPU.Kind) {
 		return 0
 	}
 	if req.CPU != nil && req.CPU.Millis > 0 {

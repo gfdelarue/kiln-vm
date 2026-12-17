@@ -2,7 +2,8 @@
 
 A kiln-vm VM is a named machine with its own root disk. The disk survives
 `kiln-vm stop`, `kiln-vm start` and `kiln-vmd` restarts. Linux profiles run on
-Firecracker. The `windows11` profile runs on libvirt and QEMU.
+Firecracker. The `windows11` profile runs on libvirt and QEMU. For existing
+Linux and Windows libvirt domains, see [Adoption](adoption.md).
 
 ## Profiles
 
@@ -178,11 +179,10 @@ must already be running, or the command fails with "does not wake on use".
 `--idle` applies to `on_demand` and `warm`, and defaults to 10 minutes.
 `kiln-vmd` checks for idle VMs every 30 seconds.
 
-When `kiln-vmd` stops, it stops every running Linux VM. Windows VMs run under
-libvirt and keep running. When `kiln-vmd` starts, it adopts the Windows VMs
-that are still running. It then starts the `always` and `warm` VMs, and every
-`manual` VM that was running when `kiln-vmd` stopped or crashed. A `manual` VM
-you stopped yourself stays stopped.
+When `kiln-vmd` stops, it shuts down Firecracker VMs. Libvirt guests keep
+running. On restart it checks their state, starts `always` and `warm` VMs
+and restores `manual` Firecracker VMs that were running when the daemon
+stopped or crashed. Adopted domains support `manual` and `always`.
 
 ## Stop, start and delete
 
@@ -196,6 +196,9 @@ kiln-vm delete dev
 in time, kiln-vm ends the VM process. `kiln-vm delete` removes the VM and its
 root disk. It keeps the cached profile image and any VM image the VM came
 from.
+
+For adopted domains, shutdown is graceful only. Use `kiln-vm release` to
+remove the registration. The daemon refuses `delete` for these guests.
 
 ## Restrict network access
 
@@ -289,7 +292,7 @@ more than one of them to the same Active Directory domain.
 `kiln-vm stop` asks the guest agent to shut Windows down and waits two minutes
 before it forces the VM off. The `isolated-web` policy is Linux-only.
 
-Windows VMs attach to a libvirt network named `kiln-vm` on `10.232.0.0/24`.
+VMs created with `windows11` attach to a libvirt network named `kiln-vm` on `10.232.0.0/24`.
 kiln-vmd creates it on first use. Change the range with
 `KILN_VM_LIBVIRT_CIDR`.
 
@@ -311,6 +314,46 @@ pool. The cgroup `/sys/fs/cgroup/kiln-vm/pool` enforces the pool's quota. The
 pool counts against `KILN_VM_MAX_TOTAL_VCPUS` once, whatever the number of VMs
 in it. `KILN_VM_POOLED_CPU_LIMIT` defaults to 0, which turns pooling off, and
 cannot exceed `KILN_VM_MAX_TOTAL_VCPUS`.
+
+## Run Linux VMs in a systemd slice
+
+Use `--slice` on a systemd host to group Firecracker guests under a host CPU
+or memory policy. For example, give a CI guest 14 vCPUs without a per-VM quota.
+
+```bash
+kiln-vm create runner --profile ubuntu-docker --cpu-kind weighted --cpu 14 --slice ci.slice
+kiln-vm slice runner ci-linux.slice
+```
+
+The second command changes placement at the next boot. Each boot creates
+a new `kiln-vm-*.scope`. Systemd removes the scope when Firecracker exits.
+
+A weighted VM needs a slice. Its vCPU count must be a whole number up to
+the host CPU count. It has CPU weight 100 and reserves no CPU time. The
+slice controls its share under load. A shared VM keeps its quota in a
+slice. Use `kiln-vm slice runner --clear` on a shared VM to return it to
+kiln-vm's cgroup at the next boot. Pooled VMs always use the pool cgroup.
+
+## Change a stopped VM's vCPU count
+
+Use `kiln-vm cpu runner --json` to inspect the current count and CPU policy
+without waking the guest. Drain any work before stopping it.
+
+```bash
+kiln-vm stop runner
+kiln-vm cpu runner --vcpus 14
+kiln-vm start runner
+kiln-vm exec runner -- 'grep -c ^processor /proc/cpuinfo'
+```
+
+The new count takes effect at the next boot. The VM keeps its disk, IDs,
+power policy and slice. Shared VMs keep their CPU-time quota. Weighted and
+pooled VMs use whole CPUs, so their `millis` value tracks the new count.
+
+`PATCH /vms/{ref}/cpu` accepts `{"vcpus":14}` and returns the CPU settings.
+The VM must be a stopped Firecracker VM. The count must be 1 to 32, within
+the host CPU count for weighted VMs or the configured pool for pooled VMs.
+The daemon checks aggregate capacity when the VM starts.
 
 ## Adjust Firecracker memory
 

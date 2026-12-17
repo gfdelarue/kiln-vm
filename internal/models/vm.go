@@ -7,12 +7,14 @@ type VM struct {
 	Name          string                  `json:"name"`
 	Profile       string                  `json:"profile"`
 	Backend       string                  `json:"backend"`
+	AdoptedUUID   string                  `json:"adopted_uuid,omitempty"`
 	GuestOS       string                  `json:"guest_os,omitempty"`
 	MachineID     string                  `json:"machine_id"`
 	ImageID       string                  `json:"image_id"`
 	Image         string                  `json:"image,omitempty"`
 	Labels        map[string]string       `json:"labels,omitempty"`
 	NetworkPolicy string                  `json:"network_policy,omitempty"`
+	Slice         string                  `json:"slice,omitempty"`
 	State         MachineState            `json:"state"`
 	IP            string                  `json:"ip,omitempty"`
 	GatewayIP     string                  `json:"gateway_ip,omitempty"`
@@ -44,12 +46,27 @@ type VMRecord struct {
 	UpdatedAt  time.Time
 }
 
+const AdoptedProfile = "libvirt-adopted"
+
+type AdoptVMRequest struct {
+	Name    string `json:"name"`
+	UUID    string `json:"uuid"`
+	GuestOS string `json:"guest_os"`
+	Check   bool   `json:"check,omitempty"`
+}
+
+type ReleaseVMRequest struct {
+	Name string `json:"name"`
+	UUID string `json:"uuid"`
+}
+
 type CreateVMRequest struct {
 	Name          string            `json:"name"`
 	Profile       string            `json:"profile,omitempty"`
 	Image         string            `json:"image,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	NetworkPolicy string            `json:"network_policy,omitempty"`
+	Slice         string            `json:"slice,omitempty"`
 	CPU           *CPUConfig        `json:"cpu,omitempty"`
 	VCPUs         int               `json:"-"`
 	MemoryMB      int               `json:"memory_mb,omitempty"`
@@ -63,6 +80,7 @@ type VMCreatePlan struct {
 	Image               string            `json:"image,omitempty"`
 	Labels              map[string]string `json:"labels,omitempty"`
 	NetworkPolicy       string            `json:"network_policy,omitempty"`
+	Slice               string            `json:"slice,omitempty"`
 	CPU                 CPUConfig         `json:"cpu"`
 	MemoryMB            int               `json:"memory_mb"`
 	DiskSizeMB          int64             `json:"disk_size_mb"`
@@ -136,6 +154,10 @@ type VerifyVMCapabilitiesResponse struct {
 
 type UpdateVMPowerRequest struct {
 	Policy VMPowerPolicy `json:"policy"`
+}
+
+type UpdateVMSliceRequest struct {
+	Slice string `json:"slice"`
 }
 
 type VMProfile struct {
@@ -238,4 +260,8 @@ type PrepareVMProfileRequest struct {
 	ActivationMode     string `json:"activation_mode,omitempty"`
 	Refresh            bool   `json:"refresh,omitempty"`
 	WaitTimeoutSeconds int    `json:"wait_timeout_seconds,omitempty"`
+}
+
+type UpdateVMCPURequest struct {
+	VCPUs int `json:"vcpus"`
 }

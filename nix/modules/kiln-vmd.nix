@@ -277,6 +277,12 @@ in
       description = "Maximum total vCPUs across running/creating/stopping VMs.";
     };
 
+    pooledCPULimit = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 0;
+      description = "CPUs reserved for the shared pool of pooled Firecracker VMs. Zero disables the pool.";
+    };
+
     maxTotalMemoryMB = lib.mkOption {
       type = lib.types.int;
       default = 8192;
@@ -352,6 +358,12 @@ in
       type = lib.types.str;
       default = "qemu:///system";
       description = "Libvirt connection URI used for qemu-backed profiles such as windows11.";
+    };
+
+    libvirtAdoptUUIDs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Domain UUIDs the host permits kiln-vmd to adopt and power on or off.";
     };
 
     libvirtNetwork = lib.mkOption {
@@ -457,7 +469,7 @@ in
       # The daemon reconciles its own narrowly scoped INPUT hook. Ordering after
       # the host firewall avoids an unnecessary first-pass repair at boot; this
       # does not delegate rule ownership to the NixOS firewall or open :53.
-      after = [ "network.target" "firewall.service" ];
+      after = [ "network.target" "firewall.service" "libvirtd.socket" ];
       wantedBy = [ "multi-user.target" ];
       path = [
         pkgs.coreutils
@@ -473,6 +485,7 @@ in
         pkgs.openssh
         pkgs.qemu_kvm
         pkgs.swtpm
+        pkgs.systemd
         pkgs.util-linux
         pkgs.virt-manager
       ];
@@ -498,6 +511,7 @@ in
         KILN_VM_GUEST_DNS_PROBE_NAME = cfg.guestDNSProbeName;
         KILN_VM_MAX_RUNNING_VMS = toString cfg.maxRunningVMs;
         KILN_VM_MAX_TOTAL_VCPUS = toString cfg.maxTotalVCPUs;
+        KILN_VM_POOLED_CPU_LIMIT = toString cfg.pooledCPULimit;
         KILN_VM_MAX_TOTAL_MEMORY_MB = toString cfg.maxTotalMemoryMB;
         KILN_VM_MAX_VM_DISK_MB = toString cfg.maxVMDiskMB;
         KILN_VM_IMAGE_BUILD_TIMEOUT = cfg.imageBuildTimeout;
@@ -507,6 +521,7 @@ in
         KILN_VM_PROFILE_IMAGE_PULL_TIMEOUT = cfg.profileImagePullTimeout;
         KILN_VM_BOOTSTRAP_TOKEN_FILE = cfg.bootstrapTokenFile;
         KILN_VM_LIBVIRT_CONNECT_URI = cfg.libvirtConnectURI;
+        KILN_VM_LIBVIRT_ADOPT_UUIDS = lib.concatStringsSep "," cfg.libvirtAdoptUUIDs;
         KILN_VM_LIBVIRT_NETWORK = cfg.libvirtNetwork;
         KILN_VM_LIBVIRT_CIDR = cfg.libvirtCIDR;
         KILN_VM_WINDOWS_PROFILE_DIR = cfg.windowsProfileDir;

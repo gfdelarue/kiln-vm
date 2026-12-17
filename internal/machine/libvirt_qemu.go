@@ -833,6 +833,9 @@ func runHostOutput(ctx context.Context, name string, args ...string) (string, er
 func runHostCombined(ctx context.Context, stdin io.Reader, name string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	if name == "virsh" {
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+	}
 	cmd.Stdin = stdin
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

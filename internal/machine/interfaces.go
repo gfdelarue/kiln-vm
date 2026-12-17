@@ -50,6 +50,8 @@ type MachineStore interface {
 	UpdateMachineNetwork(id, ip, gatewayIP, tapDevice string) error
 	UpdateMachineNetworkIntent(machine *models.Machine) error
 	UpdateMachineVSockCID(id string, cid uint32) error
+	UpdateMachineSlice(id, slice string) error
+	UpdateMachineCPU(id string, cpu models.CPUConfig) error
 	UpdateMachineMemory(id string, memoryMB int) error
 	DeleteMachine(id string) error
 	MaxAllocatedNetworkIndex() (uint32, error)

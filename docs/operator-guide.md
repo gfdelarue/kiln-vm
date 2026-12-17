@@ -4,6 +4,10 @@ This guide covers running `kiln-vmd` on a host: configuration, upgrades,
 storage, networking and health checks. [VMs](vms.md) covers using VMs once the
 daemon runs.
 
+To move existing guests, follow [Move stopped Kiln VMs to kiln-vm](import.md)
+before starting the new service. Older pre-release kiln-vm databases can have
+incompatible layouts. Keep those directories with their original builds.
+
 ## Check the host
 
 Run the doctor after you install or upgrade:
@@ -47,8 +51,9 @@ adds a file of extra variables.
 | `KILN_VM_IMAGE_BUILD_DIR` | `KILN_VM_DATA_DIR/build` | Scratch space for local image builds. |
 | `KILN_VM_IMAGE_MIN_FREE_MB` | `2048` | Free space an image build needs before it starts. |
 | `KILN_VM_GUEST_DNS_SERVERS` | unset | Give guests these DNS servers instead of the gateway proxy. |
-| `KILN_VM_LIBVIRT_CONNECT_URI` | `qemu:///system` | libvirt connection for Windows VMs. |
-| `KILN_VM_LIBVIRT_NETWORK` | `kiln-vm` | libvirt network for Windows VMs. kiln-vmd creates and starts `kiln-vm` itself. Any other network must already exist. |
+| `KILN_VM_LIBVIRT_CONNECT_URI` | `qemu:///system` | libvirt connection for Windows profiles and adopted domains. |
+| `KILN_VM_LIBVIRT_ADOPT_UUIDS` | Empty | Comma-separated UUIDs eligible for [adoption](adoption.md) and power control. |
+| `KILN_VM_LIBVIRT_NETWORK` | `kiln-vm` | libvirt network for the `windows11` profile. kiln-vmd creates and starts `kiln-vm` itself. Any other network must already exist. |
 | `KILN_VM_LIBVIRT_CIDR` | `10.232.0.0/24` | Range for the `kiln-vm` libvirt network. Must not overlap `KILN_VM_BRIDGE_CIDR`. |
 | `KILN_VM_WINDOWS_PROFILE_DIR` | `KILN_VM_DATA_DIR/windows-profiles` | Where prepared Windows images live. |
 | `KILN_VM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -122,9 +127,9 @@ restarts it on upgrade through Debian's service helpers, which honour
 `policy-rc.d`. In a chroot, it does not start the service. A failed start or
 restart fails the package configuration step.
 
-Stopping `kiln-vmd` stops every running Linux VM. Windows VMs keep running
-under libvirt, and the new daemon adopts them. After the upgrade, the daemon
-starts the Linux VMs again as [power modes](vms.md#power-modes) describe.
+Stopping `kiln-vmd` stops running Firecracker VMs. Libvirt domains keep
+running. On startup the daemon checks their state and starts VMs according
+to their [power modes](vms.md#power-modes).
 
 ## Manage storage
 
@@ -226,10 +231,31 @@ sudo iptables -w 5 -t nat -S POSTROUTING | grep kiln-vm
 Delete only rules and links that carry kiln-vm's comments and aliases. Never
 flush a whole chain you did not create.
 
-If you ran Windows VMs, delete their libvirt domains and the `kiln-vm` network:
+Release adopted domains before uninstalling. Keep their definitions and
+networks. Only remove domains the `windows11` profile created. Check that
+no other domain uses the `kiln-vm` network before removing it.
 
 ```bash
 sudo virsh list --all --name | grep '^kiln-vm-'
 sudo virsh net-destroy kiln-vm
 sudo virsh net-undefine kiln-vm
 ```
+
+## Pause changes during maintenance
+
+Send an authenticated `POST /admin/maintenance-lease` with a short purpose and
+a TTL, for example `{"purpose":"host upgrade","ttl_seconds":180}`. The TTL
+defaults to 120 seconds and must be between 15 and 300 seconds. Acquisition
+waits for active mutations, including shells and forwards, to drain. A 201
+response includes the secret `token` and `expires_at`. A 409 means another
+lease is active.
+
+Reads remain available. Changes return 423 unless the caller supplies the
+lease token in `X-Kiln-Maintenance-Lease` along with its normal bearer token.
+The lease survives a daemon restart. Background work and automatic starts
+wait for release or expiry. An authorized change using the lease token
+runs pending startup recovery first. To keep the host untouched, use
+read-only requests until you release the lease. Send an authenticated
+`DELETE /admin/maintenance-lease` with the same header to release it. Keep
+the token out of command arguments and logs. If acquisition times out, a lease
+may still have been granted. Wait for expiry before retrying.

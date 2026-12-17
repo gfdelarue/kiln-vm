@@ -15,8 +15,17 @@
       perSystem = flake-utils.lib.eachSystem supportedSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
-          buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; };
-          goVendorHash = "sha256-kL79sHQV/9deoADIx3S8UYUXO4/YB0u3MK9hTgvHkvQ=";
+          goToolchain = if pkgs.lib.versionAtLeast pkgs.go_1_26.version "1.26.12"
+            then pkgs.go_1_26
+            else pkgs.go_1_26.overrideAttrs (old: rec {
+              version = "1.26.12";
+              src = pkgs.fetchurl {
+                url = "https://go.dev/dl/go${version}.src.tar.gz";
+                hash = "sha256-e6hJwtfQxIXHm+RGcKNpMQbmwWrbNz2NUPkvW9EAPAE=";
+              };
+            });
+          buildGoModule = pkgs.buildGoModule.override { go = goToolchain; };
+          goVendorHash = "sha256-7//5faWYDIpqnOC79YjMugVOXAa7l8MOdV1qhVDJ/+4=";
         in
         {
           checks.kiln-vmd-nixos-module = import ./nix/tests/kiln-vmd-module.nix {
@@ -33,6 +42,7 @@
               env.CGO_ENABLED = "0";
               subPackages = [
                 "cmd/kiln-vmd"
+                "cmd/kiln-vm-import"
                 "cmd/kiln-vm-agent"
               ];
               postInstall = ''
@@ -75,6 +85,11 @@
               };
             };
 
+            kiln = pkgs.runCommand "kiln-vm-compat" {} ''
+              mkdir -p "$out/bin"
+              ln -s ${self.packages.${system}.kiln-vm}/bin/kiln-vm "$out/bin/kiln"
+            '';
+
             kiln-vm-agent = buildGoModule {
               pname = "kiln-vm-agent";
               version = "0.1.0";
@@ -100,7 +115,7 @@
           devShells.default = pkgs.mkShell {
             buildInputs = with pkgs; [
               # Go toolchain
-              go_1_26
+              goToolchain
 
               # Firecracker VMM
               firecracker

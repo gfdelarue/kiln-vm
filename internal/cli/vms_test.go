@@ -80,6 +80,11 @@ func TestParseVMCreateCommandSetsVCPUs(t *testing.T) {
 			flags: map[string]string{"cpu-kind": "dedicated", "vcpus": "2"},
 			want:  models.CPUConfig{Kind: "dedicated", VCPUs: 2},
 		},
+		{
+			name:  "weighted",
+			flags: map[string]string{"cpu": "24", "cpu-kind": "weighted", "slice": "ci.slice"},
+			want:  models.CPUConfig{Kind: "weighted", Millis: 24000},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,6 +98,9 @@ func TestParseVMCreateCommandSetsVCPUs(t *testing.T) {
 			req, _, _, err := parseVMCreateCommand(cmd, "worker")
 			if err != nil {
 				t.Fatalf("parseVMCreateCommand: %v", err)
+			}
+			if req.Slice != tt.flags["slice"] {
+				t.Fatalf("slice = %q, want %q", req.Slice, tt.flags["slice"])
 			}
 			if req.CPU == nil || *req.CPU != tt.want {
 				t.Fatalf("request CPU = %+v, want %+v", req.CPU, tt.want)
@@ -137,6 +145,7 @@ func newVMCreateParseTestCommand() *cobra.Command {
 	cmd.Flags().String("image", "", "")
 	cmd.Flags().StringArray("label", nil, "")
 	cmd.Flags().String("disk", "", "")
+	cmd.Flags().String("slice", "", "")
 	cmd.Flags().String("network-policy", "", "")
 	cmd.Flags().String("cpu", "", "")
 	cmd.Flags().String("cpu-kind", "shared", "")
@@ -177,5 +186,24 @@ func TestVMExecPassesFlagsAfterTheVMToTheGuestCommand(t *testing.T) {
 	}
 	if got, want := cmd.Flags().Args(), []string{"dev", "sh", "-c", "exit 3"}; !slices.Equal(got, want) {
 		t.Fatalf("exec args = %q, want %q", got, want)
+	}
+}
+
+func TestVMSliceCommandNeedsEitherSliceOrClear(t *testing.T) {
+	t.Cleanup(func() { _ = vmSliceCmd.Flags().Set("clear", "false") })
+	for _, tc := range []struct {
+		args  []string
+		clear string
+	}{
+		{args: []string{"runner"}, clear: "false"},
+		{args: []string{"runner", "ci.slice"}, clear: "true"},
+	} {
+		if err := vmSliceCmd.Flags().Set("clear", tc.clear); err != nil {
+			t.Fatalf("set clear: %v", err)
+		}
+		err := vmSliceCmd.RunE(vmSliceCmd, tc.args)
+		if err == nil || err.Error() != "give either a slice or --clear" {
+			t.Fatalf("vm slice %q --clear=%s error = %v", tc.args, tc.clear, err)
+		}
 	}
 }

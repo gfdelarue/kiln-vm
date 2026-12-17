@@ -359,8 +359,11 @@ func (s *Service) machineNetworkBytes(machine models.Machine) (uint64, uint64) {
 
 func (s *Service) machineMetrics(sampledAt time.Time, machine models.Machine, first, second machineSample, elapsed float64) models.MachineMetrics {
 	cpuLimit := machineCPUMillis(machine)
-	if machine.CPU.Kind == "pooled" {
+	switch machine.CPU.Kind {
+	case "pooled":
 		cpuLimit = min(machine.VCPUs, s.cfg.PooledCPUs) * 1000
+	case "weighted":
+		cpuLimit = machine.VCPUs * 1000
 	}
 	metrics := models.MachineMetrics{
 		MachineID:       machine.ID,
@@ -504,7 +507,7 @@ func machineHealth(machine models.Machine, runtime machine.RuntimeSnapshot) stri
 }
 
 func machineCPUMillis(machine models.Machine) int {
-	if machine.CPU.Kind == "pooled" {
+	if machine.CPU.Kind == "pooled" || machine.CPU.Kind == "weighted" {
 		return 0
 	}
 	if machine.CPU.Millis > 0 {

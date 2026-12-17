@@ -203,6 +203,60 @@ func TestPooledCampaignsLeaveCapacityForCI(t *testing.T) {
 	}
 }
 
+func TestWeightedCPUReservesNoCPUTimeAndStaysWithinHostCPUs(t *testing.T) {
+	limits := ResourceLimits{MaxTotalVCPUs: 24, PooledCPUs: 18, HostCPUs: 24}
+	shared := models.Machine{ID: "shared", State: models.MachineStateRunning, VCPUs: 6, CPU: models.CPUConfig{Kind: "shared", VCPUs: 6, Millis: 6000}}
+	req := &models.CreateMachineRequest{VCPUs: 24, CPU: &models.CPUConfig{Kind: "weighted", VCPUs: 24, Millis: 24000}}
+	if err := checkResourceAdmission([]models.Machine{shared}, "", req, limits); err != nil {
+		t.Fatalf("weighted admission beside pool and shared VM: %v", err)
+	}
+
+	weighted := models.Machine{ID: "ci", State: models.MachineStateRunning, VCPUs: 24, CPU: *req.CPU}
+	if usage := activeResourceUsage([]models.Machine{shared, weighted}, ""); usage.TotalCPUMillis != 6000 {
+		t.Fatalf("TotalCPUMillis = %d, want only the shared VM's 6000", usage.TotalCPUMillis)
+	}
+	if err := checkResourceAdmission([]models.Machine{weighted}, "", &models.CreateMachineRequest{VCPUs: 6, CPU: &shared.CPU}, limits); err != nil {
+		t.Fatalf("shared admission beside weighted VM: %v", err)
+	}
+
+	limits.HostCPUs = 23
+	err := checkResourceAdmission(nil, "", req, limits)
+	if !errors.Is(err, apierr.ErrValidation) || !strings.Contains(err.Error(), "at most the host's 23 CPUs") {
+		t.Fatalf("error = %v, want host CPU validation", err)
+	}
+}
+
+func TestValidateCreateRequestAcceptsWeightedCPUInASlice(t *testing.T) {
+	newRequest := func(cpu models.CPUConfig, slice string) *models.CreateMachineRequest {
+		return &models.CreateMachineRequest{Name: "ci", ImageID: "img", Slice: slice, CPU: &cpu}
+	}
+
+	req := newRequest(models.CPUConfig{Kind: "weighted", Millis: 24000}, "ci.slice")
+	if err := validateCreateRequest(req); err != nil {
+		t.Fatalf("validateCreateRequest: %v", err)
+	}
+	if req.VCPUs != 24 || req.CPU.VCPUs != 24 || req.CPU.Millis != 24000 {
+		t.Fatalf("normalized request = vcpus %d cpu %+v, want 24 whole vCPUs", req.VCPUs, req.CPU)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		req     *models.CreateMachineRequest
+		wantErr string
+	}{
+		{name: "no slice", req: newRequest(models.CPUConfig{Kind: "weighted", Millis: 2000}, ""), wantErr: "weighted CPU requires a slice"},
+		{name: "fractional", req: newRequest(models.CPUConfig{Kind: "weighted", Millis: 1500}, "ci.slice"), wantErr: "weighted CPU must declare a whole number of guest vCPUs"},
+		{name: "vCPUs differ from millis", req: newRequest(models.CPUConfig{Kind: "weighted", Millis: 2000, VCPUs: 4}, "ci.slice"), wantErr: "whole number of guest vCPUs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCreateRequest(tc.req)
+			if !errors.Is(err, apierr.ErrValidation) || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want validation containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestFirecrackerRestartPreservesCPUAllocation(t *testing.T) {
 	for _, cpu := range []models.CPUConfig{{Kind: "pooled", VCPUs: 18, Millis: 18000}, {Kind: "shared", VCPUs: 4, Millis: 1200}} {
 		t.Run(cpu.Kind, func(t *testing.T) {
@@ -216,5 +270,16 @@ func TestFirecrackerRestartPreservesCPUAllocation(t *testing.T) {
 				t.Fatalf("restart did not pass admission: %v", err)
 			}
 		})
+	}
+}
+
+func TestStartAcceptsGuestAlreadyStartingOnDaemonBoot(t *testing.T) {
+	for _, state := range []models.MachineState{models.MachineStateCreating, models.MachineStateRunning} {
+		guest := canonicalLifecycleMachine(t, "autostart", state)
+		mgr := newLifecycleContractManager(t, newLifecycleContractStore(guest), nil)
+		got, err := mgr.Start(t.Context(), guest.ID)
+		if err != nil || got.ID != guest.ID || got.State != state {
+			t.Fatalf("start during %s = %+v, %v", state, got, err)
+		}
 	}
 }

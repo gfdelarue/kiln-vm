@@ -30,6 +30,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/disk"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/machine"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/metrics"
 	"github.com/gfdelarue/kiln-vm/internal/store"
 	"github.com/gfdelarue/kiln-vm/internal/version"
@@ -571,7 +572,7 @@ func TestWriteBootstrapTokenFile(t *testing.T) {
 		t.Fatalf("read token: %v", err)
 	}
 	if string(content) != "kiln_vm_test_token\n" {
-		t.Fatalf("token content = %q", string(content))
+		t.Fatal("wrong token content")
 	}
 	info, err := os.Stat(tokenPath)
 	if err != nil {
@@ -584,7 +585,7 @@ func TestWriteBootstrapTokenFile(t *testing.T) {
 
 func TestHealthReportsVersion(t *testing.T) {
 	router := chi.NewRouter()
-	registerRoutes(router, nil, nil, nil, nil)
+	registerRoutes(router, nil, nil, nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
@@ -636,7 +637,7 @@ func TestMetricsRoutesAreRegisteredBehindAuth(t *testing.T) {
 	metricsService := metrics.NewService(cfg, mgr, vmService, diskService)
 
 	router := chi.NewRouter()
-	registerRoutes(router, authService, vmService, diskService, metricsService)
+	registerRoutes(router, authService, maintenance.NewService(db), vmService, diskService, metricsService)
 
 	req := httptest.NewRequest(http.MethodGet, "/node/capacity", nil)
 	req.Header.Set("Authorization", "Bearer "+token.PlainToken)
@@ -665,5 +666,22 @@ func TestMetricsRoutesAreRegisteredBehindAuth(t *testing.T) {
 	}
 	if rec.Body.String() == "404 page not found\n" {
 		t.Fatalf("vm metrics route was not registered")
+	}
+}
+
+func TestBootstrapReplacesSymlinkWithoutWritingThroughIt(t *testing.T) {
+	dir := t.TempDir()
+	path, target := filepath.Join(dir, "bootstrap"), filepath.Join(dir, "target")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBootstrapTokenFile(path, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("followed existing symlink")
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatal("expected private token file")
 	}
 }

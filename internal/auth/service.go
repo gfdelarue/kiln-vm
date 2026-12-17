@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,24 +20,25 @@ func NewService(db *store.DB) *Service {
 	return &Service{db: db}
 }
 
-// Bootstrap creates an initial admin token if no tokens exist.
-// Returns the plaintext token, or empty string if tokens already exist.
-func (s *Service) Bootstrap() (string, error) {
+func (s *Service) Bootstrap(save func(string) error) error {
 	count, err := s.db.TokenCount()
 	if err != nil {
-		return "", fmt.Errorf("count tokens: %w", err)
+		return fmt.Errorf("count tokens: %w", err)
 	}
 	if count > 0 {
-		return "", nil
+		return nil
 	}
-
-	resp, err := s.CreateToken("admin-bootstrap", nil)
+	plain, hash, err := GenerateToken()
 	if err != nil {
-		return "", fmt.Errorf("create bootstrap token: %w", err)
+		return err
 	}
-
-	slog.Info("bootstrap token created", "name", "admin-bootstrap")
-	return resp.PlainToken, nil
+	if err := save(plain); err != nil {
+		return fmt.Errorf("save bootstrap token: %w", err)
+	}
+	if err := s.db.CreateToken(&models.Token{ID: uuid.NewString(), Name: "admin-bootstrap", Hash: hash, CreatedAt: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("register bootstrap token: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) CreateToken(name string, expiresIn *int) (*models.CreateTokenResponse, error) {

@@ -325,3 +325,11 @@ func (s *libvirtDispatchStore) ListImages() ([]models.Image, error) {
 func (s *libvirtDispatchStore) UpdateMachineMemory(id string, memoryMB int) error {
 	return nil
 }
+
+func (s *libvirtDispatchStore) UpdateMachineSlice(id, slice string) error {
+	return nil
+}
+
+func (s *libvirtDispatchStore) UpdateMachineCPU(string, models.CPUConfig) error {
+	panic("unexpected CPU change for libvirt")
+}

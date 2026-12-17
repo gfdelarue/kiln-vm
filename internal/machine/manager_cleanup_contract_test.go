@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/gfdelarue/kiln-vm/internal/config"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
+	"github.com/gfdelarue/kiln-vm/internal/store"
 )
 
 func TestPublicAllocationForCleanupUsesOnlyRecordedAllocation(t *testing.T) {
@@ -550,6 +552,44 @@ func TestCommitAndActivatePublicNetworkNeverMutatesHostWhenIntentWriteFails(t *t
 	}
 	if network.reserveCount() != 0 {
 		t.Fatalf("Reserve calls = %d, want zero", network.reserveCount())
+	}
+}
+
+func TestMaintenanceWaitsForAsyncPowerManagerBoot(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	leases := maintenance.NewService(db)
+	machine := canonicalLifecycleMachine(t, "power-start", models.MachineStateCreating)
+	manager := newLifecycleContractManager(t, newLifecycleContractStore(machine), &lifecycleContractNetwork{})
+	entered, resume := installBlockingAsyncBootHook(manager)
+	defer resume()
+	alloc, err := publicAllocationForCleanup(machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases.RunWhenAvailable(t.Context(), func(ctx context.Context) {
+		manager.lifecycleMu.Lock()
+		defer manager.lifecycleMu.Unlock()
+		manager.launchBootLocked(ctx, machine, manager.cfg.DataDir, alloc)
+	})
+	waitForLifecycleSignal(t, entered, "asynchronous power manager boot")
+	req := models.AcquireMaintenanceLeaseRequest{Purpose: "restart"}
+	wait, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := leases.Acquire(wait, "owner", req); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("maintenance during boot: %v", err)
+	}
+	if err := manager.Stop(machine.ID); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	drain, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	if _, err := leases.Acquire(drain, "owner", req); err != nil {
+		t.Fatalf("maintenance after stale boot: %v", err)
 	}
 }
 
@@ -1219,5 +1259,28 @@ func (s *lifecycleContractStore) UpdateMachineMemory(id string, memoryMB int) er
 		return sql.ErrNoRows
 	}
 	machine.MemoryMB = memoryMB
+	return nil
+}
+
+func (s *lifecycleContractStore) UpdateMachineSlice(id, slice string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	machine, ok := s.machines[id]
+	if !ok {
+		return sql.ErrNoRows
+	}
+	machine.Slice = slice
+	return nil
+}
+
+func (s *lifecycleContractStore) UpdateMachineCPU(id string, cpu models.CPUConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	machine, ok := s.machines[id]
+	if !ok {
+		return sql.ErrNoRows
+	}
+	machine.CPU = cpu
+	machine.VCPUs = cpu.VCPUs
 	return nil
 }

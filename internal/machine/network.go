@@ -161,11 +161,11 @@ func NewNetworkManagerWithDNSDataDir(baseCIDR string, startIdx uint32, dnsProxy 
 }
 
 func newNetworkManagerWithDNSOwnershipPath(baseCIDR string, startIdx uint32, dnsProxy *DNSProxyManager, ownershipPath string) *NetworkManager {
-	var dnsFirewall *GatewayDNSFirewall
-	if dnsProxy != nil && dnsProxy.enabled {
-		dnsFirewall = NewGatewayDNSFirewallWithOwnershipPath(baseCIDR, ownershipPath)
+	if dnsProxy == nil || !dnsProxy.enabled {
+		return newNetworkManager(baseCIDR, startIdx, nil, false, nil, newExecPublicNetworkHostOperations())
 	}
-	return newNetworkManager(baseCIDR, startIdx, dnsProxy, dnsProxy != nil && dnsProxy.enabled, dnsFirewall, newExecPublicNetworkHostOperations())
+	dnsFirewall := NewGatewayDNSFirewallWithOwnershipPath(baseCIDR, ownershipPath)
+	return newNetworkManager(baseCIDR, startIdx, dnsProxy, true, dnsFirewall, newExecPublicNetworkHostOperations())
 }
 
 func newNetworkManager(baseCIDR string, startIdx uint32, dnsProxy dnsProxyController, dnsProxyEnabled bool, dnsFirewall gatewayDNSFirewallController, host publicNetworkHostOperations) *NetworkManager {

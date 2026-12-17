@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -23,14 +24,22 @@ func BearerAuth(authService *auth.Service) func(http.Handler) http.Handler {
 				return
 			}
 
-			if _, err := authService.Validate(parts[1]); err != nil {
+			token, err := authService.Validate(parts[1])
+			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
 				w.Write([]byte(`{"error":"invalid or expired token"}`))
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenIDKey{}, token.ID)))
 		})
 	}
+}
+
+type tokenIDKey struct{}
+
+func TokenID(ctx context.Context) string {
+	id, _ := ctx.Value(tokenIDKey{}).(string)
+	return id
 }

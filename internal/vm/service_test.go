@@ -27,6 +27,7 @@ import (
 	"github.com/gfdelarue/kiln-vm/internal/execution"
 	"github.com/gfdelarue/kiln-vm/internal/image"
 	"github.com/gfdelarue/kiln-vm/internal/libvirtdomain"
+	"github.com/gfdelarue/kiln-vm/internal/maintenance"
 	"github.com/gfdelarue/kiln-vm/internal/models"
 	"github.com/gfdelarue/kiln-vm/internal/store"
 )
@@ -468,6 +469,7 @@ func TestCreateVMPassesPlanToMachineAndSeedsProfileCapabilities(t *testing.T) {
 	vm, err := svc.Create(context.Background(), &models.CreateVMRequest{
 		Name:       "runner",
 		Profile:    "ubuntu-docker",
+		Slice:      "ci.slice",
 		CPU:        &models.CPUConfig{Kind: "shared", VCPUs: 4},
 		MemoryMB:   8192,
 		DiskSizeMB: 262144,
@@ -491,6 +493,9 @@ func TestCreateVMPassesPlanToMachineAndSeedsProfileCapabilities(t *testing.T) {
 	}
 	if machines.createReq.CPU == nil || machines.createReq.CPU.Kind != "shared" || machines.createReq.CPU.VCPUs != 4 {
 		t.Fatalf("machine CPU = %+v", machines.createReq.CPU)
+	}
+	if machines.createReq.Slice != "ci.slice" {
+		t.Fatalf("machine slice = %q, want ci.slice", machines.createReq.Slice)
 	}
 	if len(vm.Capabilities) != 1 || vm.Capabilities[0].Capability != "docker" || vm.Capabilities[0].Status != models.VMCapabilityStatusPending {
 		t.Fatalf("VM capabilities = %+v, want pending docker from profile", vm.Capabilities)
@@ -1761,7 +1766,7 @@ func TestReclaimIdleGuestCachesDropsCachesOnRunningFirecrackerVMs(t *testing.T) 
 			}
 			svc := NewService(db, nil, machineService)
 
-			svc.ReclaimIdleGuestCaches(context.Background())
+			svc.reclaimIdleGuestCaches(context.Background(), maintenance.NewService(db))
 
 			if len(machineService.execCommands) != tc.wantExecs {
 				t.Fatalf("exec commands = %q, want %d", machineService.execCommands, tc.wantExecs)
@@ -2298,4 +2303,27 @@ func (s *recordingProfileImageService) Delete(string) error {
 
 func (s *recordingProfileImageService) RuntimeFingerprint() string {
 	return s.runtimeFingerprint
+}
+
+func TestPlanCreateDerivesWeightedVCPUsFromCPU(t *testing.T) {
+	db := openVMServiceTestDB(t)
+	svc := NewService(db, nil, nil)
+	plan, err := svc.PlanCreate(&models.CreateVMRequest{
+		Name:    "ci",
+		Profile: "ubuntu-docker",
+		Slice:   "ci.slice",
+		CPU:     &models.CPUConfig{Kind: "weighted", Millis: 24000},
+	})
+	if err != nil {
+		t.Fatalf("PlanCreate: %v", err)
+	}
+	if plan.CPU != (models.CPUConfig{Kind: "weighted", Millis: 24000, VCPUs: 24}) {
+		t.Fatalf("plan CPU = %+v, want 24 weighted vCPUs", plan.CPU)
+	}
+
+	_, err = svc.PlanCreate(&models.CreateVMRequest{
+		Name: "ci",
+		CPU:  &models.CPUConfig{Kind: "weighted", Millis: 24000},
+	})
+	assertValidationError(t, err, "slice", "weighted CPU requires a slice")
 }

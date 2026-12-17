@@ -7,10 +7,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/gfdelarue/kiln-vm/internal/models"
 )
@@ -71,7 +72,11 @@ func startFirecrackerVM(
 		return startError("config_write", fmt.Errorf("write firecracker config: %w", err))
 	}
 
-	cmd := exec.CommandContext(ctx, firecrackerBin,
+	var unit string
+	if machine.Slice != "" {
+		unit = "kiln-vm-" + machine.ID + "-" + uuid.NewString() + ".scope"
+	}
+	cmd := firecrackerCommand(ctx, machine, unit, firecrackerBin,
 		"--api-sock", socketPath,
 		"--config-file", configPath,
 	)
@@ -84,7 +89,13 @@ func startFirecrackerVM(
 		_ = lifecycleWriter.Close()
 		return startError("process_start", fmt.Errorf("start firecracker: %w", err))
 	}
-	cgroupPath, err := configureMachineCPU(cmd.Process.Pid, machine, poolCPUs)
+	var cgroupPath string
+	var err error
+	if unit != "" {
+		cgroupPath, err = waitForMachineScope(cmd.Process.Pid, unit)
+	} else {
+		cgroupPath, err = configureMachineCPU(cmd.Process.Pid, machine, poolCPUs)
+	}
 	if err != nil {
 		cancel()
 		_ = cmd.Wait()
@@ -114,7 +125,9 @@ func startFirecrackerVM(
 	go func() {
 		err := cmd.Wait()
 		err = normalizeVMExitError(err, lifecycleWriter.gracefulGuestShutdown(), proc.ExpectedStop.Load())
-		removeMachineCgroup(cgroupPath)
+		if unit == "" {
+			removeMachineCgroup(cgroupPath)
+		}
 		lifecycleWriter.Close()
 		cleanupFirecrackerRuntimePaths(socketPath, vsockPath)
 		close(exitCh)

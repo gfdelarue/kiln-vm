@@ -16,7 +16,7 @@ func parseCPUFlag(raw string, kind string) (*models.CPUConfig, error) {
 		kind = "shared"
 	}
 	if raw == "" {
-		if kind == "pooled" {
+		if kind == "pooled" || kind == "weighted" {
 			return &models.CPUConfig{Kind: kind}, nil
 		}
 		return nil, nil
