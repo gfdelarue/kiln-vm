@@ -313,6 +313,15 @@ func TestNewNetworkManagerWithDNSDataDir(t *testing.T) {
 	}
 }
 
+func TestReconcileWithoutDNSProxy(t *testing.T) {
+	for _, proxy := range []*DNSProxyManager{nil, NewDNSProxyManager(false, defaultBaseCIDR, nil)} {
+		nm := NewNetworkManagerWithDNSDataDir(defaultBaseCIDR, 1, proxy, t.TempDir())
+		if err := nm.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGatewayDNSStatusUsesCachedComponentStateWithoutHostCommands(t *testing.T) {
 	recorder := &networkOperationRecorder{}
 	proxy := &fakeDNSProxyController{recorder: recorder}
